@@ -11,8 +11,8 @@ if (!isMainThread) {
   const defaults = { ...SETTINGS.engine };
   parentPort.on("message", ({ index, job }) => {
     Object.assign(SETTINGS.engine, defaults, job.settings ?? {});
-    const { all, zone } = runScenario(job);
-    parentPort.postMessage({ index, result: { all, zone } });
+    const { all, zone, peak } = runScenario(job);
+    parentPort.postMessage({ index, result: { all, zone, peak } });
   });
 }
 

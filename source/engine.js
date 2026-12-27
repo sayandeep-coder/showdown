@@ -30,28 +30,31 @@ export const SETTINGS = {
 
   // Choices inside our engine. Tuned on seeds 1 to 20 only (see tests/tune.mjs).
   engine: {
+    // choosing a store
     maxStoreKm: 5,
-    clearlyFasterMin: 1,        // leave the nearest store only if another is at least this much faster...
-    lateRideWeight: 1,
-    lateQueueWeight: 1,         // how much a late order avoids stores with a picking queue
-    targetBufferMin: 1,         // aim to be this early, because estimates are not exact
-    promisePadMin: 2,           // added to the estimate before we promise it to the customer
+    clearlyFasterMin: 2,        // leave the nearest store only if another is at least this much faster
+    targetBufferMin: 0.5,       // aim to be this early, because estimates are not exact
     turnAwayMin: 28,
+    promisePadMin: 3,           // added to the estimate before we promise it to the customer
     lateDueMin: 27,             // planning deadline for orders that cannot make 15 minutes
-    lateValue: 0.35,            // worth of a late delivery compared with one on time
-    spoiledCost: 0.4,
-    freshSpareMin: 2,
-    urgency: 0.9,               // how much we discount an order that could just as well take the next rider
-    riderMinuteCost: 0.015,     // worth of a rider's minute while bags are piling up
-    reserveRiders: 2,
-    lateRescueMin: 24,
-    holdMin: 1,                 // longest a rider waits for a bag that is nearly picked
-    legMin: 2,                  // typical ride between two doors in one trip, used in estimates
+    lateRideWeight: 3,          // late orders avoid long rides, which take a rider away for half an hour...
+    lateQueueWeight: 2.5,       // ...and avoid stores with a picking list
+    // choosing a trip
+    lateValue: 0.2,             // worth of a late delivery, when one on time is worth 1
+    spoiledCost: 0.5,
+    freshSpareMin: 2,           // keep this many minutes in hand before cold food spoils
+    urgency: 0.6,               // how much we discount an order that could just as well take the next rider
+    riderMinuteCost: 0.025,     // worth of a rider's minute while bags are piling up
+    holdMin: 0.8,               // longest a rider waits for a bag that is nearly picked
+    reserveRiders: 3,           // during a surge, keep this many in the store for orders that can be on time
+    lateRescueMin: 24,          // but a late order this old goes at once, before the customer cancels
+    legMin: 2.3,                // typical ride between two doors in one trip, used in estimates
+    // sharing riders
     keepAtDonor: 2,
-    donorCaution: 2,
+    donorCaution: 1.6,          // a store keeps this many times the riders its own orders need
     shareEveryMin: 0.5,
-    worthMoving: 0.6,           // a move must be worth this many on-time orders
-    lookAheadMin: 6,            // during a surge, plan riders for the orders expected in this time
+    worthMoving: 1.1,           // a move must be worth this many on-time orders
+    lookAheadMin: 4,            // during a surge, plan riders for the orders expected in this time
   },
 };
 
@@ -154,6 +157,7 @@ function createSide(world, method, plan) {
     method, plan: { key: plan, ...PLANS[plan] },
     stores: data.stores.map((store) => ({
       stock: store.stock.slice(), queue: [], ready: [],
+      hold: null,               // why bags are ready but no rider has left yet
       pickers: Array.from({ length: store.pickers }, () => ({ order: null, doneAt: 0 })),
     })),
     riders, orders: [], open: [],
@@ -457,7 +461,7 @@ const idleRidersAt = (side, s) => side.riders.filter((r) => r.status === "idle" 
 
 function sendRiders(world, side) {
   side.stores.forEach((store, s) => {
-    if (!store.ready.length) return;
+    if (!store.ready.length) { store.hold = null; return; }
     for (const rider of idleRidersAt(side, s)) {
       if (!store.ready.length) break;
       const trip = side.method === "nearest" ? oldestBag(world, side, s)
@@ -666,17 +670,18 @@ function chooseStore(world, side, order) {
     const missing = missingItem(side.stores[s], order);
     if (missing >= 0) return options.push({ store: s, km, out: "stock", missing });
     const ride = directMin(world, order, s);
-    if (ride + S.handoverMin > S.spoilMin[order.cold]) return options.push({ store: s, km, out: "spoils", ride });
     const place = placeInQueue(world, side, s, order);
     options.push({
-      store: s, km, out: null, position: place.position, eta: place.arrives - order.placedAt,
+      store: s, km, out: ride + S.handoverMin > S.spoilMin[order.cold] ? "spoils" : null, position: place.position, eta: place.arrives - order.placedAt,
       pickAt: place.readyAt - order.placedAt, riderWait: place.leaveAt - place.readyAt, ride,
     });
   });
   options.sort((a, b) => a.km - b.km);
-  const usable = options.filter((o) => !o.out);
+  let usable = options.filter((o) => !o.out);
+  // If the ride is too long for ice cream from everywhere, the nearest store still does its best.
+  if (!usable.length) usable = options.filter((o) => o.out === "spoils").slice(0, 1);
   if (!usable.length) {
-    const reason = options.some((o) => o.out === "stock") || !options.some((o) => o.out === "closed") ? "stock" : "closed";
+    const reason = options.some((o) => o.out === "stock") ? "stock" : "closed";
     order.why = { options, chosen: null, factor: reason };
     return loseOrder(world, side, order, reason);
   }
@@ -717,7 +722,8 @@ function nextToPick(world, side, s) {
   // Skip ice cream or milk that would only stand on the counter. The picker takes the next order instead.
   return queue.findIndex((id) => {
     const order = side.orders[id], job = jobs.get(id);
-    return arrivalFrom(world, job, order, s) - job.readyAt <= S.spoilMin[order.cold] - E.freshSpareMin;
+    const wouldStand = job.leaveAt - job.readyAt > 0.5;
+    return !wouldStand || arrivalFrom(world, job, order, s) - job.readyAt <= S.spoilMin[order.cold] - E.freshSpareMin;
   });
 }
 
@@ -776,7 +782,7 @@ function bestTrip(world, side, s) {
         value += worthNow;
         if (t - order.placedAt <= S.targetMin) onTime++;
         if (staysFresh) spare = Math.min(spare, S.spoilMin[order.cold] - (t - pickedAt));
-        gain += worthNow - E.urgency * ifLater;                // what is lost if this order takes the next rider instead
+        gain += worthNow - E.urgency * ifLater;      // what is lost if this order takes the next rider instead
       }
       if (!ok) continue;
       const minutes = t - now + last.fromStore;
@@ -791,19 +797,28 @@ function bestTrip(world, side, s) {
       for (let c = b + 1; c < info.length; c++) consider([info[a], info[b], info[c]]);
     }
   }
-  if (best.leaveAt > now + 1e-9) return null;                         // wait for a bag that is nearly picked
+  store.hold = null;
+  if (best.leaveAt > now + 1e-9) {
+    const waitingFor = best.ids.find((id) => side.orders[id].state === "picking");
+    store.hold = { type: "nearlyPicked", order: waitingFor, until: best.leaveAt };
+    return null;
+  }
   const oldest = Math.max(...best.ids.map((id) => now - side.orders[id].placedAt));
   const mustGo = best.onTime > 0 || oldest >= E.lateRescueMin || best.spare < E.freshSpareMin;
   // A lone late order can wait for company, and it does not get the last riders in the store:
   // the next order may still be on time.
-  if (!mustGo && (!best.worthIt || (surgeOn(side) && idleRidersAt(side, s).length <= E.reserveRiders))) return null;
+  const lastRiders = surgeOn(side) && idleRidersAt(side, s).length <= E.reserveRiders;
+  if (!mustGo && (!best.worthIt || lastRiders)) {
+    store.hold = { type: lastRiders ? "reserve" : "company", order: best.ids[0] };
+    return null;
+  }
   return { ids: best.ids, why: {
     rule: "engine", tried, bags: store.ready.length, minutes: best.minutes, ridersSoon,
     arrivals: tripArrivals(world, side, s, best.ids), aloneMinutes: best.ids.length > 1 ? separateMinutes(world, side, s, best.ids) : null,
   } };
 }
 
-/** What a delivery is worth: 1 on time, less when late, less again if the food is spoiled. Sooner is slightly better. */
+/** What a delivery is worth: about 1 on time, less when late, less again if the food is spoiled. Sooner is slightly better. */
 function worth(order, deliveredAt, pickedAt) {
   const age = deliveredAt - order.placedAt;
   const spoiled = deliveredAt - pickedAt > S.spoilMin[order.cold];
@@ -903,25 +918,25 @@ function logMove(world, side, from, to) {
   if (line) { line.riders = riders; line.text = text; } else side.log.push({ now: world.now, kind: "move", text, store: to, key, riders });
 }
 
-/** After the last drop: go back, or go where this rider saves customers the most waiting. */
+/** After the last drop: go back, or go where this rider rescues the most orders. */
 function chooseNextStore(world, side, rider) {
   const { data } = world;
-  let stay = world.closed[rider.base] && side.plan.borrow ? null : rider.base;
   if (!side.plan.borrow) return sendToStore(world, rider, rider.home, { type: "home", text: `Goes back to ${storeName(world, rider.home)}. This plan does not lend riders` });
-  if (!surgeOn(side) && stay !== null) {
+  const baseClosed = world.closed[rider.base];
+  if (!surgeOn(side) && !baseClosed) {
     const goal = world.closed[rider.home] ? rider.base : rider.home;
     return sendToStore(world, rider, goal, { type: "home", text: `No surge is running, so this rider goes back to ${storeName(world, goal)}` });
   }
-  const mayLeave = stay === null || side.alarms[rider.base] || ridersBasedAt(side, rider.base) > ridersToKeep(world, side, rider.base);
+  const mayLeave = baseClosed || side.alarms[rider.base] || ridersBasedAt(side, rider.base) > ridersToKeep(world, side, rider.base);
   const options = [];
   data.stores.forEach((store, s) => {
     const km = distance(rider, store);
     if (world.closed[s] || (s !== rider.base && (km > E.maxStoreKm || !mayLeave))) return;
     const ride = rideMin(world, km);
-    const others = rider.base;
+    const base = rider.base;
     rider.base = -1;                      // leave this rider out while we measure what they would add
     const saved = riderWorth(world, side, s, world.now + ride);
-    rider.base = others;
+    rider.base = base;
     options.push({ store: s, ride, saved });
   });
   if (!options.length) return sendToStore(world, rider, rider.home, { type: "home", text: "No open store nearby, so this rider goes home" });
@@ -938,7 +953,7 @@ function chooseNextStore(world, side, rider) {
  * we promised. Lost orders count as failures. An order still open after 15 minutes has already failed.
  */
 export function scoreSide(world, side, { from = 0, to = Infinity, zone = null } = {}) {
-  const out = { placed: 0, decided: 0, onTime: 0, delivered: 0, spoiled: 0, lost: { cancelled: 0, stock: 0, turnedAway: 0, closed: 0 }, lostTotal: 0, waiting: 0, onRoad: 0 };
+  const out = { placed: 0, decided: 0, onTime: 0, delivered: 0, spoiled: 0, lost: { cancelled: 0, stock: 0, turnedAway: 0, closed: 0 }, lostTotal: 0, waiting: 0, onRoad: 0, accepted: 0, kept: 0 };
   const times = [];
   for (const order of side.orders) {
     if (order.placedAt < from || order.placedAt >= to || (zone !== null && order.zone !== zone)) continue;
@@ -950,8 +965,11 @@ export function scoreSide(world, side, { from = 0, to = Infinity, zone = null } 
       out.decided++;
       if (took <= S.targetMin + 1e-9) out.onTime++;
       if (order.spoiled) out.spoiled++;
+      out.accepted++;
+      if (took <= order.promise + 1e-9) out.kept++;
     } else if (order.state === "lost") {
       out.lost[order.lostTo]++;
+      if (order.accepted) out.accepted++;
       out.lostTotal++;
       out.decided++;
     } else {
@@ -961,6 +979,7 @@ export function scoreSide(world, side, { from = 0, to = Infinity, zone = null } 
   }
   times.sort((a, b) => a - b);
   out.onTimeShare = out.decided ? out.onTime / out.decided : null;
+  out.keptShare = out.accepted ? out.kept / out.accepted : null;    // delivered by the time we promised
   out.averageMin = times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
   out.slowest10Min = times.length ? times[Math.min(times.length - 1, Math.ceil(times.length * 0.9) - 1)] : null;
   out.idleRiders = side.riders.reduce((n, r) => n + (r.status === "idle"), 0);
