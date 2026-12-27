@@ -12,8 +12,8 @@ if (!isMainThread) {
   parentPort.on("message", ({ index, job }) => {
     Object.assign(SETTINGS.engine, defaults, job.settings ?? {});
     SETTINGS.roadFactor = job.roadFactor ?? roadFactor;
-    const { all, zone, peak } = runScenario(job);
-    parentPort.postMessage({ index, result: { all, zone, peak } });
+    const { all, zone, peak, help } = runScenario(job);
+    parentPort.postMessage({ index, result: { all, zone, peak, help } });
   });
 }
 

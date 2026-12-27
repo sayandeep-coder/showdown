@@ -205,10 +205,11 @@ export function placeOn(route, km) {
 
 const DRY = { land: "#b7c4c6", water: "#8ba8b4", street: "#c6d1d2", road: "#dbe4e4", motorway: "#d5dfdf", rail: "#75888e" };
 const WET = { land: "#7f9299", water: "#5d7b89", street: "#8da0a6", road: "#aebdc1", motorway: "#a4b4b9", rail: "#4c5f66" };
+const PAPER = { land: "#fff", water: "#a9c9d6", street: "#e6ecec", road: "#d2dcdc", motorway: "#c3cfd1", rail: "#93a3a8" };
 
-/** Draws land, water, streets and railways. The canvas must already be set to kilometres. */
+/** Draws land, water, streets and railways. The canvas must already be set to kilometres. look: wet or not, or "paper". */
 export function drawCity(ctx, city, scale, wet) {
-  const colour = wet ? WET : DRY, px = 1 / scale;
+  const colour = wet === "paper" ? PAPER : wet ? WET : DRY, px = 1 / scale;
   const stroke = (path, width, style) => { ctx.lineWidth = width * px; ctx.strokeStyle = style; ctx.stroke(path); };
   const grow = Math.max(0.55, Math.min(3, scale / 85));      // roads get wider as the map comes closer
   ctx.lineJoin = "round";
