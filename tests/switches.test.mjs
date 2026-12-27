@@ -1,7 +1,7 @@
 /* The buttons on the page. Each one must change the real simulation, and only what it says it changes. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyEvent, createWorld, distance, estimateArea, stepWorld } from "../source/engine.js";
+import { applyEvent, arrivalTimes, createWorld, distance, estimateArea, stepWorld } from "../source/engine.js";
 import { checkRules, near, outcome } from "./rules.mjs";
 import { CHEMBUR, data, runScenario } from "./scenario.mjs";
 
@@ -103,4 +103,19 @@ test("asking for estimates changes nothing, and stopping a surge lets demand fad
   const count = () => { const n = world.orderCount; for (let i = 0; i < 100; i++) stepWorld(world); return world.orderCount - n; };
   count();
   assert.ok(count() < 40);
+});
+
+test("the arrival times shown for a bike come true", () => {
+  const world = runSwitches({ ...OFF, auto: true }, { minutes: 15 });
+  const side = world.sides[1];
+  const promised = side.riders.filter((r) => r.trip).flatMap((r) => arrivalTimes(world, side, r).stops);
+  assert.ok(promised.length > 10);
+  for (let i = 0; i < 400; i++) stepWorld(world);          // the rain that would slow them starts at minute 20
+  let checked = 0;
+  for (const { order, at } of promised) {
+    if (at > 18) continue;
+    checked++;
+    assert.ok(Math.abs(side.orders[order].endedAt - 1.5 - at) < 0.65, `order ${order}: shown ${at}, came ${side.orders[order].endedAt - 1.5}`);
+  }
+  assert.ok(checked > 5);
 });

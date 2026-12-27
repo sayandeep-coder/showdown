@@ -9,24 +9,27 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "source"
+MODULES = {"engine.js": "Engine", "city.js": "City", "art.js": "Art"}     # app.js comes last and uses these
 
 
 def read(name):
     return (SOURCE / name).read_text(encoding="utf-8")
 
 
-def wrap_engine(code):
-    """engine.js is a module so Node can import it. In the page it becomes one object called Engine."""
+def wrap_module(file, name):
+    """A module that Node can import becomes one object in the page, for example Engine."""
+    code = read(file)
     names = re.findall(r"^export (?:const|function) (\w+)", code, flags=re.M)
     code = re.sub(r"^export ", "", code, flags=re.M)
-    return f"const Engine = (() => {{\n{code}\nreturn {{ {', '.join(names)} }};\n}})();"
+    return f"const {name} = (() => {{\n{code}\nreturn {{ {', '.join(names)} }};\n}})();"
 
 
-def use_engine(code):
-    """app.js imports from ./engine.js. In the page it reads the same names from Engine."""
-    code, found = re.subn(r'^import (\{.*?\}) from "\./engine\.js";', r"const \1 = Engine;", code, flags=re.M | re.S)
-    if found != 1:
-        raise SystemExit("app.js must import from ./engine.js exactly once")
+def use_modules(code):
+    """app.js imports from ./engine.js and the others. In the page it reads the same names from those objects."""
+    for file, name in MODULES.items():
+        code, found = re.subn(r'^import (\{[^}]*\}) from "\./' + re.escape(file) + '";', rf"const \1 = {name};", code, flags=re.M)
+        if found != 1:
+            raise SystemExit(f"app.js must import from ./{file} exactly once")
     return code
 
 
@@ -39,9 +42,8 @@ def main():
     parts = {
         "STYLES": read("styles.css").replace("FONT_DATA", font),
         "WEB_DATA": embed_json("web_data.json"),
-        "BENCHMARK": embed_json("benchmark.json"),
-        "ENGINE": wrap_engine(read("engine.js")),
-        "APP": use_engine(read("app.js")),
+        "MAP_DATA": embed_json("map_data.json"),
+        "MODULES": "\n".join([*(wrap_module(f, n) for f, n in MODULES.items()), use_modules(read("app.js"))]),
     }
     page = read("page.html")
     for name, text in parts.items():

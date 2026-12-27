@@ -1,64 +1,62 @@
 # Design plan
 
-## The idea: a flood gauge
+## The idea: a train map above a taxi dashboard
 
-Mumbai measures a bad monsoon evening with painted posts at the roadside that show how deep the
-water is. Here one store is drowning in orders, so a flood gauge stands between the two maps.
-The water on each side is the number of orders still waiting in the stores. As on a real post, a
-high-water mark stays behind after the water has gone.
+Everyone in Mumbai reads one map every day: the line map above a local train's doors. It runs left to
+right, with the stations in order. Our 8 stores stand along the Central line, so on a wide screen the
+real map is turned the same way, with north to the right. The stores fill the width and every bike is
+big enough to see. On a phone, held upright, north is up again. A needle always shows north.
 
-The post is painted kaali-peeli, the black and yellow of the city's taxis: black on today's side,
-yellow on ours. Those two colours mean the two methods everywhere on the page.
+Under the map is a kaali-peeli taxi dashboard: black, one yellow line, switches, and a fare meter with
+rolling number drums. The meter compares the two methods, digit by digit.
 
-Everything else stays quiet: flat panels, thin rules, no shadows, no decoration.
+Everything else stays quiet. The map is the product.
 
 ## Colours
 
 | Name | Hex | Used for |
 |---|---|---|
-| Wet tar | `#1C2A30` | Text, lines, and today's method |
-| Taxi yellow | `#E5A000` | Our engine, always with a wet tar outline |
-| Overcast | `#D3DBDC` | Page background: a grey monsoon evening, not black and not cream |
-| Pavement | `#F1F4F3` | Maps and panels |
-| Flood | `#D3E6EC` to `#0B4560` | Waiting orders only, light to dark |
-| Brake light | `#B3261E` | Late or lost orders only, always with a different shape or a word |
+| Overcast | `#B7C4C6` | Dry land at dusk. Rain makes the whole map darker and wetter |
+| Creek | `#8BA8B4` | Water |
+| Flood ink | `#062C40` | Waiting orders only: the more orders, the darker the hexagon |
+| Tar | `#141B1E` | Dashboard, boundaries, text |
+| Taxi yellow | `#F2B100` | Our engine: its riders, its scores, its switches |
+| Raincoat white | `#EFF3F1` | Nearest rider: its riders and its scores. Also switches that change the evening |
+| Brake light | `#C8321F` | A closed store |
 
-Checked with a colour-blindness simulation: wet tar and taxi yellow differ by 38 or more in every
-case (8 is enough). Yellow on pavement has low contrast on its own, so it always has a dark outline
-and a label next to it, and no text is ever yellow.
+Colour never works alone. Hexagons and stores show the number waiting, switches have a knob that moves,
+and each map has its method's name on it.
 
 ## Type
 
-Anek Latin by Ek Type, a Mumbai foundry. One variable font: its narrow width fits big numbers and
-store names into small spaces, its normal width sets the sentences. Tabular figures, so numbers do
-not jump.
+Anek Latin by Ek Type, a Mumbai foundry. Narrow for store names and buttons, tabular figures everywhere.
+
+## Marks on the map
+
+- Hexagon: darker with more waiting orders, with the number when there are two or more
+- Thick line: groups the hexagons one store serves. It moves when the engine sends orders elsewhere
+- Yellow rim and a dashed line: this hexagon has just changed store
+- Store: a roof that fills with flood ink as orders wait, with the number
+- Bike with rider: on the road. The box shows 1, 2 or 3 orders. Dark flat box: empty
+- Bike without rider, parked beside a store: idle
 
 ## Layout
 
-    +--------------------------------------------------------------------+
-    | Waterline   what this is                         18:47  state      |
-    | store  size  [Start surge] | rain | close store |  pause speed ... |
-    +---------------------+----------+---------------------+-------------+
-    | Today's method  46% |          | Our engine      78% | Test 3 plans|
-    |                     |  flood   |                     |-------------|
-    |        map          |  gauge   |        map          | Why         |
-    |                     |          |                     |             |
-    |                     | scores   |                     |-------------|
-    |                     | L name R |                     | Activity    |
-    +---------------------+----------+---------------------+-------------+
-      below: orders waiting over time, 40 unseen runs, data, assumptions, next steps
+    +----------------------------------------------------------------+
+    | Waterline 18:47            Surge -- Areas -- Riders -- Orders   |
+    | status line v (log)        detected moved    borrowed  grouped  |
+    |                                                             N  |
+    |                       map, edge to edge                     +  |
+    |                                                             -  |
+    |                                 Simulated data, (c) OSM        |
+    +================================================================+
+    | meter: 2 methods x 4 scores | evening | our switches | play     |
+    +----------------------------------------------------------------+
 
-The study area is tall and narrow (9 km by 16 km), so two maps fit side by side even on a phone.
-There the gauge shrinks to a thin post between them and the panel moves underneath.
+Compare slides a second, matching map in from the left. Both maps share one camera.
 
-## Map marks
+## Movement
 
-- Hexagon: tinted by how many of its customers are waiting for an order to leave a store
-- White square: a waiting order. Red diamond: waiting more than 15 minutes
-- Filled dot: rider with bags. Hollow dot: rider without bags, so idle riders are easy to count
-- White box with a name: store. Black label: surge. Crossed box: closed
-
-## Would this suit any other dashboard?
-
-First draft: two maps under a row of score cards. Yes, that would have suited anything, so the cards
-went. A flood gauge painted like a taxi only makes sense for this problem in this city.
+Everything that moves is the simulation: bikes, boundaries, hexagons, digits. Bikes follow real streets
+and keep to the left. Where a bike is along its trip always comes from the engine. With reduced motion,
+the camera jumps instead of gliding, digits change without rolling, and no rain is drawn falling.

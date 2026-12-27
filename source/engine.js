@@ -621,6 +621,22 @@ function minutesUntilBack(world, side, rider, s) {
   return min + rideMin(world, distance(here, world.data.stores[s]));
 }
 
+/** When this rider reaches each door on the trip, and then a store. The same sum as above, stop by stop. */
+export function arrivalTimes(world, side, rider) {
+  const stops = [];
+  let at = world.now, here = rider;
+  rider.stops.forEach((id, i) => {
+    const door = side.orders[id];
+    if (i === 0 && rider.status === "handover") at -= S.handoverMin - Math.max(0, rider.until - world.now);
+    else at += rideMin(world, distance(here, door));
+    stops.push({ order: id, x: door.x, y: door.y, at });
+    at += S.handoverMin;
+    here = door;
+  });
+  const store = world.data.stores[rider.base];
+  return { stops, store: rider.base, backAt: at + rideMin(world, distance(here, store)) };
+}
+
 /**
  * Plays the store forward: 4 pickers work down the list, and each rider takes up to 3 bags
  * as soon as both rider and bag are there. Returns when each order would be ready and leave.

@@ -1,176 +1,89 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waterline: dispatch for dark-store surges</title>
-<meta name="description" content="A live simulation of a dark store in Mumbai during a 20x order surge. The same orders, dispatched two ways.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='8' height='16' fill='%231C2A30'/%3E%3Crect x='8' width='8' height='16' fill='%23E5A000'/%3E%3Cpath d='M0 9h16v7H0z' fill='%23256F8E' fill-opacity='.75'/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Waterline</title>
+<meta name="description" content="Live dispatch for 8 Mumbai dark stores during an order surge. Simulated data.">
+<meta name="theme-color" content="#141b1e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23141b1e'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='%23f2b100'/%3E%3Cpath d='M6 17c4-3 6 3 10 0s6 3 10 0v5l-10 6-10-6z' fill='%230b3a50'/%3E%3C/svg%3E">
 <style>
 <!--STYLES-->
 </style>
 </head>
 <body>
-<a class="skip" href="#findings">Skip the live maps</a>
+<canvas id="map" tabindex="0" role="application" aria-label="Live map. Arrow keys move it, plus and minus zoom, 0 shows all stores. B steps through bikes, A through the busiest areas, Escape closes."></canvas>
 
-<header class="top">
+<header class="board">
   <h1>Waterline</h1>
-  <p>Both maps receive the same orders at the same moment. Only the dispatching differs. <strong>Orders, riders and rain are simulated.</strong></p>
-  <time id="clock" aria-label="Simulated time">18:30</time>
+  <time id="clock">18:30</time>
+  <button id="status" type="button" aria-expanded="false" aria-controls="log" title="Activity">
+    <span id="status-text" role="status">Normal evening</span>
+    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>
+  </button>
+  <ol id="log" hidden></ol>
 </header>
 
-<main>
-<section class="controls" aria-label="Controls">
-  <div class="group">
-    <label for="store">Store</label>
-    <select id="store"></select>
-    <label for="size">Surge</label>
-    <input id="size" type="range" min="1" max="25" value="20">
-    <output id="size-text" for="size">20x</output>
-    <button id="surge" class="main">Start surge</button>
-  </div>
-  <div class="group">
-    <button id="rain" aria-pressed="false">Heavy rain</button>
-    <button id="close">Close Chembur</button>
-  </div>
-  <div class="group end">
-    <button id="play" class="wide">Pause</button>
-    <label for="speed">Speed</label>
-    <select id="speed">
-      <option value="0.5">Half a min a second</option>
-      <option value="1">1 min a second</option>
-      <option value="2" selected>2 min a second</option>
-      <option value="4">4 min a second</option>
-    </select>
-    <button id="restart" title="Same orders again from 18:30">Restart</button>
-    <button id="another" title="Different orders, from 18:30">New orders</button>
-  </div>
-</section>
+<ol class="stages" id="stages" hidden>
+  <li data-stage="detected"><i></i><span>Surge detected</span><time></time></li>
+  <li data-stage="moved"><i></i><span>Boundaries moved</span><time></time></li>
+  <li data-stage="borrowed"><i></i><span>Riders borrowed</span><time></time></li>
+  <li data-stage="grouped"><i></i><span>Orders grouped</span><time></time></li>
+</ol>
 
-<p id="state" role="status"></p>
+<div class="zoom">
+  <svg id="needle" viewBox="0 0 24 24" role="img" aria-label="North"><path d="M12 1l5 11H7z"/><path d="M12 23l5-11H7z"/></svg>
+  <button id="zoom-in" type="button" aria-label="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+  <button id="zoom-out" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+  <button id="fit" type="button" aria-label="Show all stores"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+</div>
 
-<section class="desk" aria-label="Live comparison">
-  <section class="side today">
-    <header>
-      <h2>Today's method</h2>
-      <select id="method" aria-label="Which of today's methods to show">
-        <option value="nearest">Nearest rider</option>
-        <option value="simple">Simple batching</option>
-      </select>
-      <p class="score"><b id="share-0">–</b> <span>of orders delivered within 15 minutes</span></p>
-      <p class="rule" id="rule-0"></p>
-    </header>
-    <div class="map"><canvas id="map-0" tabindex="0" role="img"></canvas></div>
-  </section>
+<p class="tag nearest" id="tag-nearest" hidden>Nearest rider</p>
+<p class="tag engine" id="tag-engine" hidden>Our engine</p>
+<p class="credit"><b>Simulated data</b> <span>© OpenStreetMap contributors</span></p>
+<div id="popup" role="dialog" aria-label="Details" hidden></div>
 
-  <section class="gauge" aria-label="Orders waiting in stores">
-    <h2>Orders waiting</h2>
-    <p class="levels"><b id="waiting-0">0</b><b id="waiting-1">0</b></p>
-    <div class="post"><canvas id="post" role="img" aria-label="Flood gauge comparing orders waiting on both sides"></canvas></div>
-  </section>
-
-  <table class="scores">
-    <caption>Scores so far, from the same orders</caption>
-    <thead><tr><th scope="col">Today</th><th scope="col">Measure</th><th scope="col">Ours</th></tr></thead>
-    <tbody id="scores"></tbody>
+<section class="dash" id="dash" aria-label="Controls">
+  <table class="meter" id="meter">
+    <thead><tr><td></td><th scope="col">On time</th><th scope="col">Average min</th><th scope="col">Lost orders</th><th scope="col">Idle riders</th></tr></thead>
+    <tbody>
+      <tr class="nearest"><th scope="row">Nearest rider</th><td></td><td></td><td></td><td></td></tr>
+      <tr class="engine"><th scope="row">Our engine</th><td></td><td></td><td></td><td></td></tr>
+    </tbody>
   </table>
 
-  <section class="side ours">
-    <header>
-      <h2>Our engine</h2>
-      <p class="plan-name" id="plan-name"></p>
-      <p class="score"><b id="share-1">–</b> <span>of orders delivered within 15 minutes</span></p>
-      <p class="rule">Plans store, picking, bags and riders together.</p>
-    </header>
-    <div class="map"><canvas id="map-1" tabindex="0" role="img"></canvas></div>
-  </section>
+  <div class="target">
+    <select id="store" aria-label="Chosen store"></select>
+    <label><input id="size" type="range" min="15" max="25" value="20" aria-label="Surge size"><output id="size-text">20×</output></label>
+  </div>
 
-  <aside class="panel">
-    <section class="plans">
-      <h2>Test 3 plans</h2>
-      <div id="plans"></div>
-    </section>
-    <section class="why">
-      <header><h2 id="why-title">Why?</h2>
-      <select id="lookup" aria-label="Explain a store, rider or order on our map"><option value="">Choose one</option></select></header>
-      <div id="why" tabindex="0" role="region" aria-labelledby="why-title"></div>
-    </section>
-    <section class="log">
-      <h2>Activity</h2>
-      <ol id="log" tabindex="0" aria-label="Activity log"></ol>
-    </section>
-  </aside>
+  <div class="keys evening" role="group" aria-label="The evening">
+    <button class="key" id="surge" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20h4V15h4v-4h4V7h4V3h4"/><path d="M2 20h20"/></svg><span>Surge</span></button>
+    <button class="key" id="rain" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13a4 4 0 01-.5-8A5.500 5.500 0 0117 6.500 3.300 3.300 0 0117.500 13zM8 16l-1.500 4M13 16l-1.500 4M18 16l-1.500 4"/></svg><span>Heavy rain</span></button>
+    <button class="key" id="close" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l2-5h14l2 5M5 9v11h14V9M5 12.500h14M5 16h14"/></svg><span>Close store</span></button>
+  </div>
+  <div class="keys ours" role="group" aria-label="Our engine">
+    <button class="key" id="group" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h7v8H3zM14 12h7v8h-7zM8.500 3h7v8h-7z"/></svg><span>Group orders</span></button>
+    <button class="key" id="borrow" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.500" cy="16.500" r="3.500"/><circle cx="18.500" cy="16.500" r="3.500"/><path d="M5.500 16.500l4-6h6l3 6M9.500 10.500l4 6h-8M14 7h3l1 3.500"/></svg><span>Borrow riders</span></button>
+    <button class="key" id="shift" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l5 3v6l-5 3-5-3V7zM16 9.500l5 3v5.500l-5 3-4-2.400"/><path d="M8 10h9M14.500 7.500L17 10l-2.500 2.500"/></svg><span>Shift areas</span></button>
+    <button class="key" id="auto" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 109 9"/><path d="M12 7v5l4 2M17 2l4 1-1 4"/></svg><span>Auto</span></button>
+  </div>
+  <div class="keys both">
+    <button class="key" id="compare" type="button" aria-pressed="false"><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM12 2v20"/><path d="M6 10h3M15 10h3M15 14h3"/></svg><span>Compare</span></button>
+  </div>
+
+  <div class="transport" role="group" aria-label="Time">
+    <button id="play" type="button" aria-pressed="true" aria-label="Pause"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="pause" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="go" d="M4 2.500l9 5.500-9 5.500z"/></svg></button>
+    <button id="speed" type="button" aria-label="Speed">1×</button>
+    <button id="restart" type="button" aria-label="Restart"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="line" d="M3 8a5 5 0 101.600-3.700M3 2v3h3"/></svg></button>
+  </div>
 </section>
 
-<div class="legend" aria-label="Map key">
-  <span><i class="k store"></i>Store</span>
-  <span><i class="k wait"></i>Order waiting</span>
-  <span><i class="k late"></i>Waiting over 15 minutes</span>
-  <span><i class="k full"></i>Rider with bags</span>
-  <span><i class="k empty"></i>Rider without bags</span>
-  <span class="ramp">Orders waiting in a hexagon <i></i><i></i><i></i><i></i><i></i> <em>1, 2, 4, 7, 11 or more</em></span>
-  <span>Simplified map: real store positions, straight-line rides, no roads.</span>
-</div>
-
-<div id="findings" class="below" tabindex="-1">
-  <section>
-    <h2>Orders waiting over time</h2>
-    <div>
-      <p id="chart-note"></p>
-      <figure id="waiting-chart"></figure>
-    </div>
-  </section>
-
-  <section>
-    <h2>Results from 40 unseen runs</h2>
-    <div id="benchmark"></div>
-  </section>
-
-  <section>
-    <h2>Where our engine does worse</h2>
-    <div id="weak"></div>
-  </section>
-
-  <section>
-    <h2>What the order data shows</h2>
-    <div id="data"></div>
-  </section>
-
-  <section>
-    <h2>Assumptions, and what is simulated</h2>
-    <div id="assumptions"></div>
-  </section>
-
-  <section>
-    <h2>What we will add in the 12-hour final</h2>
-    <div>
-      <ul class="next">
-        <li><b>An exact planner.</b> The dispatch engine moves to Python with OR-Tools behind a FastAPI service, so we can compare our quick rules with the best possible plan.</li>
-        <li><b>Memory.</b> PostgreSQL stores every order, plan and reason, so a manager can look back at a bad evening.</li>
-        <li><b>Live weather.</b> Rain readings replace the rain button.</li>
-        <li><b>Road travel times.</b> OSRM replaces the straight line times 1.4.</li>
-        <li><b>An assistant that explains plans.</b> It will put the engine's saved reasons into words and suggest a plan. A person must approve it before anything changes. Nothing like that runs on this page today.</li>
-      </ul>
-    </div>
-  </section>
-</div>
-</main>
-
-<footer>
-  <p>Prototype for Showdownn 2.0, NIT Durgapur, Logistics problem 01. Typeface: Anek Latin by Ek Type, Mumbai. Hexagons: H3. Forecast: LightGBM.</p>
-</footer>
-
-<div id="tip" role="tooltip" hidden></div>
-
 <script type="application/json" id="web-data"><!--WEB_DATA--></script>
-<script type="application/json" id="benchmark-data"><!--BENCHMARK--></script>
+<script type="application/json" id="map-data"><!--MAP_DATA--></script>
 <script>
 "use strict";
-<!--ENGINE-->
-
-(() => {
-<!--APP-->
-})();
+<!--MODULES-->
 </script>
 </body>
 </html>
