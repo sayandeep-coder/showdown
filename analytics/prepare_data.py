@@ -22,6 +22,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
+from projection import make_projection
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 OUT = ROOT / "source" / "web_data.json"
@@ -35,7 +37,6 @@ DETECT_P = 1e-4
 DETECT_MIN_ORDERS = 6
 SAMPLES_PER_STORE = 300
 
-KM_PER_DEG_LAT = 110.57
 FEATURES = ["store_id", "hour", "minute", "day_of_week", "is_weekend", "event_type",
             "rain_prev_hour_mm", "rain_forecast_mm", "orders_prev_30min", "orders_prev_60min",
             "orders_same_slot_yesterday", "orders_same_slot_last_week"]
@@ -50,14 +51,6 @@ def load():
         "demand": read("demand_30min", parse_dates=["slot_start"], keep_default_na=True),
         "weather": read("weather_hourly", parse_dates=["time"]),
     }
-
-
-def make_projection(stores):
-    """Latitude and longitude to kilometres east and north of the average store position."""
-    lat0, lon0 = stores.lat.mean(), stores.lon.mean()
-    km_per_deg_lon = 111.32 * np.cos(np.radians(lat0))
-    return lambda lat, lon: ((np.asarray(lon) - lon0) * km_per_deg_lon,
-                             (np.asarray(lat) - lat0) * KM_PER_DEG_LAT)
 
 
 # ------------------------------------------------------------------ 1. hexagons
