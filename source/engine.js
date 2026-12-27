@@ -164,6 +164,7 @@ function createSide(world, method, plan) {
     recent: [],                 // last 5 minutes of demand, for the surge detector
     alarms: data.stores.map(() => null),
     log: [], turnedAwayLogged: -99,
+    waiting: [0], peak: { count: 0, at: 0 },      // orders not yet out of a store, noted every half minute
     trips: 0, ordersOnTrips: 0, idleMin: 0, shiftMin: 0, lastShare: -99,
   };
 }
@@ -286,6 +287,9 @@ function stepSide(world, side, arrivals) {
   startPicking(world, side);
   sendRiders(world, side);
   if (side.method === "engine") shareRiders(world, side);
+  const waiting = countWaiting(side);
+  if (waiting > side.peak.count) side.peak = { count: waiting, at: world.now };
+  if (world.tick % 5 === 0) side.waiting.push(waiting);
   for (const rider of side.riders) {
     if (rider.status === "off") continue;
     side.shiftMin += S.stepMin;
@@ -308,6 +312,9 @@ function returnStock(side, order) {
   for (const [product, qty] of order.items) side.stores[order.store].stock[product] += qty;
   order.store = null;
 }
+
+/** Orders accepted but still in a store: on the picking list, being picked, or bagged. */
+export const countWaiting = (side) => side.open.reduce((n, id) => n + (side.orders[id].leftAt === null), 0);
 
 /** Orders end in exactly one of two states: delivered, or lost with a reason. */
 function loseOrder(world, side, order, reason) {
@@ -545,7 +552,7 @@ function watchForSurges(world, side, arrivals) {
   });
 }
 
-const waitingAt = (side, s) => {
+export const waitingAt = (side, s) => {
   const store = side.stores[s];
   return store.queue.length + store.ready.length + store.pickers.reduce((n, p) => n + (p.order !== null), 0);
 };

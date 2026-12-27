@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waterline: dispatch for dark-store surges</title>
+<meta name="description" content="A live simulation of a dark store in Mumbai during a 20x order surge. The same orders, dispatched two ways.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='8' height='16' fill='%231C2A30'/%3E%3Crect x='8' width='8' height='16' fill='%23E5A000'/%3E%3Cpath d='M0 9h16v7H0z' fill='%23256F8E' fill-opacity='.75'/%3E%3C/svg%3E">
+<style>
+<!--STYLES-->
+</style>
+</head>
+<body>
+<a class="skip" href="#findings">Skip the live maps</a>
+
+<header class="top">
+  <h1>Waterline</h1>
+  <p>Both maps receive the same orders at the same moment. Only the dispatching differs. <strong>Orders, riders and rain are simulated.</strong></p>
+  <time id="clock" aria-label="Simulated time">18:30</time>
+</header>
+
+<main>
+<section class="controls" aria-label="Controls">
+  <div class="group">
+    <label for="store">Store</label>
+    <select id="store"></select>
+    <label for="size">Surge</label>
+    <input id="size" type="range" min="1" max="25" value="20">
+    <output id="size-text" for="size">20x</output>
+    <button id="surge" class="main">Start surge</button>
+  </div>
+  <div class="group">
+    <button id="rain" aria-pressed="false">Heavy rain</button>
+    <button id="close">Close Chembur</button>
+  </div>
+  <div class="group end">
+    <button id="play" class="wide">Pause</button>
+    <label for="speed">Speed</label>
+    <select id="speed">
+      <option value="0.5">Half a min a second</option>
+      <option value="1">1 min a second</option>
+      <option value="2" selected>2 min a second</option>
+      <option value="4">4 min a second</option>
+    </select>
+    <button id="restart" title="Same orders again from 18:30">Restart</button>
+    <button id="another" title="Different orders, from 18:30">New orders</button>
+  </div>
+</section>
+
+<p id="state" role="status"></p>
+
+<section class="desk" aria-label="Live comparison">
+  <section class="side today">
+    <header>
+      <h2>Today's method</h2>
+      <select id="method" aria-label="Which of today's methods to show">
+        <option value="nearest">Nearest rider</option>
+        <option value="simple">Simple batching</option>
+      </select>
+      <p class="score"><b id="share-0">–</b> <span>of orders delivered within 15 minutes</span></p>
+      <p class="rule" id="rule-0"></p>
+    </header>
+    <div class="map"><canvas id="map-0" tabindex="0" role="img"></canvas></div>
+  </section>
+
+  <section class="gauge" aria-label="Orders waiting in stores">
+    <h2>Orders waiting</h2>
+    <p class="levels"><b id="waiting-0">0</b><b id="waiting-1">0</b></p>
+    <div class="post"><canvas id="post" role="img" aria-label="Flood gauge comparing orders waiting on both sides"></canvas></div>
+  </section>
+
+  <table class="scores">
+    <caption>Scores so far, from the same orders</caption>
+    <thead><tr><th scope="col">Today</th><th scope="col">Measure</th><th scope="col">Ours</th></tr></thead>
+    <tbody id="scores"></tbody>
+  </table>
+
+  <section class="side ours">
+    <header>
+      <h2>Our engine</h2>
+      <p class="plan-name" id="plan-name"></p>
+      <p class="score"><b id="share-1">–</b> <span>of orders delivered within 15 minutes</span></p>
+      <p class="rule">Plans store, picking, bags and riders together.</p>
+    </header>
+    <div class="map"><canvas id="map-1" tabindex="0" role="img"></canvas></div>
+  </section>
+
+  <aside class="panel">
+    <section class="plans">
+      <h2>Test 3 plans</h2>
+      <div id="plans"></div>
+    </section>
+    <section class="why">
+      <header><h2 id="why-title">Why?</h2>
+      <select id="lookup" aria-label="Explain a store, rider or order on our map"><option value="">Choose one</option></select></header>
+      <div id="why" tabindex="0" role="region" aria-labelledby="why-title"></div>
+    </section>
+    <section class="log">
+      <h2>Activity</h2>
+      <ol id="log" tabindex="0" aria-label="Activity log"></ol>
+    </section>
+  </aside>
+</section>
+
+<div class="legend" aria-label="Map key">
+  <span><i class="k store"></i>Store</span>
+  <span><i class="k wait"></i>Order waiting</span>
+  <span><i class="k late"></i>Waiting over 15 minutes</span>
+  <span><i class="k full"></i>Rider with bags</span>
+  <span><i class="k empty"></i>Rider without bags</span>
+  <span class="ramp">Orders waiting in a hexagon <i></i><i></i><i></i><i></i><i></i> <em>1, 2, 4, 7, 11 or more</em></span>
+  <span>Simplified map: real store positions, straight-line rides, no roads.</span>
+</div>
+
+<div id="findings" class="below" tabindex="-1">
+  <section>
+    <h2>Orders waiting over time</h2>
+    <div>
+      <p id="chart-note"></p>
+      <figure id="waiting-chart"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Results from 40 unseen runs</h2>
+    <div id="benchmark"></div>
+  </section>
+
+  <section>
+    <h2>Where our engine does worse</h2>
+    <div id="weak"></div>
+  </section>
+
+  <section>
+    <h2>What the order data shows</h2>
+    <div id="data"></div>
+  </section>
+
+  <section>
+    <h2>Assumptions, and what is simulated</h2>
+    <div id="assumptions"></div>
+  </section>
+
+  <section>
+    <h2>What we will add in the 12-hour final</h2>
+    <div>
+      <ul class="next">
+        <li><b>An exact planner.</b> The dispatch engine moves to Python with OR-Tools behind a FastAPI service, so we can compare our quick rules with the best possible plan.</li>
+        <li><b>Memory.</b> PostgreSQL stores every order, plan and reason, so a manager can look back at a bad evening.</li>
+        <li><b>Live weather.</b> Rain readings replace the rain button.</li>
+        <li><b>Road travel times.</b> OSRM replaces the straight line times 1.4.</li>
+        <li><b>An assistant that explains plans.</b> It will put the engine's saved reasons into words and suggest a plan. A person must approve it before anything changes. Nothing like that runs on this page today.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer>
+  <p>Prototype for Showdownn 2.0, NIT Durgapur, Logistics problem 01. Typeface: Anek Latin by Ek Type, Mumbai. Hexagons: H3. Forecast: LightGBM.</p>
+</footer>
+
+<div id="tip" role="tooltip" hidden></div>
+
+<script type="application/json" id="web-data"><!--WEB_DATA--></script>
+<script type="application/json" id="benchmark-data"><!--BENCHMARK--></script>
+<script>
+"use strict";
+<!--ENGINE-->
+
+(() => {
+<!--APP-->
+})();
+</script>
+</body>
+</html>
