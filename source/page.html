@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>APP_NAME</title>
+<meta name="description" content="When one store is flooded with orders, the stores nearby help. A delivery planner for 8 small stores in Mumbai. Simulated data.">
+<meta name="theme-color" content="#f2b100">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23141b1e'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='%23f2b100'/%3E%3Cpath d='M6 17h20v5l-10 6-10-6z' fill='%230b4a66'/%3E%3C/svg%3E">
+<style>
+<!--STYLES-->
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="#dashboard"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="#141b1e"/><path d="M4 17h24v6l-12 7-12-7z" fill="#fff"/></svg>APP_NAME</a>
+  <nav aria-label="Pages">
+    <a href="#dashboard">Dashboard</a>
+    <a href="#live">Live map</a>
+    <a href="#how">How it works</a>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+
+<!-- ==================================================== dashboard, opens first -->
+<div data-page="dashboard" class="dashboard" hidden>
+  <section class="hero" aria-label="A surge at Chembur, as a model">
+    <div class="stage">
+      <canvas id="city" aria-hidden="true"></canvas>
+      <div class="say" id="say">
+        <p class="title">Everyone near Chembur orders at once.</p>
+        <p>Left, each store works alone. Right, the stores nearby help. Each floor of a tower is one waiting order.</p>
+        <a class="button dark" href="#live">See it live on the map</a>
+      </div>
+      <p class="count one"><b id="count-0">0</b><span>orders waiting<br>without<span class="long"> APP_NAME</span></span></p>
+      <p class="count two"><b id="count-1">0</b><span>orders waiting<br>with<span class="long"> APP_NAME</span></span></p>
+    </div>
+  </section>
+  <div class="wide surge">
+    <div class="heading">
+      <div><h1>Dashboard</h1><p class="under">Averages of <span data-value="runs"></span> simulated evenings with a surge at Chembur.</p></div>
+      <div id="filters">
+        <fieldset class="choice"><legend>Orders at the busy store</legend>
+          <label><input type="radio" name="surge" value="15"><span>15 times</span></label>
+          <label><input type="radio" name="surge" value="20" checked><span>20 times</span></label>
+          <label><input type="radio" name="surge" value="25"><span>25 times</span></label>
+        </fieldset>
+        <fieldset class="choice"><legend>Weather for the other cards</legend>
+          <label><input type="radio" name="rain" value="false" checked><span>Dry</span></label>
+          <label><input type="radio" name="rain" value="true"><span>Heavy rain</span></label>
+        </fieldset>
+      </div>
+    </div>
+    <div class="grid">
+      <section class="answer" aria-labelledby="answer-title">
+        <h2 id="answer-title">Orders on time, out of 100</h2>
+        <p>On time means at the door within 15 minutes.</p>
+        <div id="weathers"></div>
+        <ul>
+          <li><i class="was"></i>Also without APP_NAME</li>
+          <li><i class="more"></i>Only with APP_NAME</li>
+          <li><i class="rest"></i>Late or lost</li>
+        </ul>
+      </section>
+      <section class="versus" aria-label="More results">
+        <p class="when chosen-weather"></p>
+        <dl id="figures"></dl>
+        <p class="key"><span><i class="without"></i>Without APP_NAME</span><span><i class="ours"></i>With APP_NAME</span></p>
+      </section>
+      <figure class="full"><figcaption><h2>Orders waiting, minute by minute</h2><p id="waiting-note"></p></figcaption><div id="chart-waiting"></div></figure>
+      <figure class="ideas-added"><figcaption><h2>What each idea adds</h2><p id="ideas-note"></p></figcaption><div id="chart-ideas"></div></figure>
+      <div class="pair">
+        <figure><figcaption><h2>Small and large surges</h2><p>Orders on time. The larger the surge, the harder it gets.</p></figcaption><div id="chart-sizes"></div></figure>
+        <figure><figcaption><h2>Who gains and who loses</h2><p id="who-note"></p></figcaption><div id="chart-who"></div></figure>
+      </div>
+    </div>
+    <details class="table"><summary>All numbers as a table</summary>
+      <div class="scroll"><table><thead><tr><td></td><th scope="col">Without APP_NAME</th><th scope="col">Simple grouping</th><th scope="col">With APP_NAME</th></tr></thead><tbody id="all-numbers"></tbody></table></div>
+      <p class="small"><span class="chosen-weather"></span>. Without APP_NAME, each order goes to its nearest store and the first free rider there. Simple grouping waits up to 3 minutes to send several orders together.</p>
+    </details>
+  </div>
+
+</div>
+
+<!-- ==================================================== live map -->
+<div data-page="live" class="live" hidden>
+  <div class="map-side">
+    <div class="tell">
+      <p id="now"></p>
+      <p id="why"></p>
+    </div>
+    <div class="map-box">
+      <canvas id="map" tabindex="0" role="application" aria-label="Live map. Arrow keys move it, plus and minus zoom, 0 shows all stores. B steps through bikes, A through the busiest areas, Escape closes."></canvas>
+      <p class="tag" id="tag-left"><b id="wait-left">0</b><span>waiting<i class="wait-name long"></i><br>without<span class="long"> APP_NAME</span></span></p>
+      <p class="tag ours right" id="tag-main"><b id="wait-main">0</b><span>waiting<i class="wait-name long"></i><br><span id="tag-word">with</span><span class="long"> APP_NAME</span></span></p>
+      <div class="zoom">
+        <svg id="needle" viewBox="0 0 24 24" role="img" aria-label="North"><path d="M12 1l5 11H7z" fill="#141b1e"/><path d="M12 23l5-11H7z" fill="#fff" stroke="#141b1e"/></svg>
+        <button id="zoom-in" type="button" aria-label="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M8 3v10M3 8h10"/></svg></button>
+        <button id="zoom-out" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M3 8h10"/></svg></button>
+        <button id="fit" type="button" aria-label="Show all"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+      </div>
+      <p class="credit">© OpenStreetMap contributors</p>
+      <div id="popup" role="dialog" aria-label="Details" hidden></div>
+    </div>
+    <div class="below-map">
+      <div class="transport" role="group" aria-label="Time">
+        <button id="play" type="button" aria-label="Pause"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="pause" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="go" d="M4 2.5l9 5.500-9 5.500z"/></svg></button>
+        <button id="speed" type="button" aria-label="Speed: 1 minute each second">1×</button>
+        <button id="restart" type="button" aria-label="Start again"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M3 8a5 5 0 101.600-3.700M3 2v3h3"/></svg></button>
+        <time id="clock">18:42</time>
+      </div>
+      <ul class="legend">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="3" fill="#fff" stroke="#141b1e" stroke-width="2.500"/><text x="12" y="17.500" text-anchor="middle" font-size="15" font-weight="700">5</text></svg>Store: orders waiting</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l9.500 5.500v11L12 23l-9.500-5.500v-11z" fill="#1f5468"/></svg>Darker: more orders waiting</li>
+        <li><svg viewBox="0 0 34 24" aria-hidden="true"><path d="M12 12h16M27 6v12" stroke="#141b1e" stroke-width="4"/><circle cx="20" cy="12" r="5.500" fill="#f2b100" stroke="#141b1e" stroke-width="2"/><rect x="1" y="4" width="14" height="16" rx="2" fill="#fff" stroke="#141b1e" stroke-width="2"/><text x="8" y="16.500" text-anchor="middle" font-size="12" font-weight="800">2</text></svg>Rider: orders carried</li>
+        <li><svg viewBox="0 0 30 24" aria-hidden="true"><path d="M2 18l8-10 10 6 8-9" fill="none" stroke="#141b1e" stroke-width="4"/></svg>Store area</li>
+      </ul>
+    </div>
+  </div>
+
+  <aside class="panel" aria-label="Controls">
+    <h1>Live map</h1>
+    <ol class="do">
+      <li id="do-surge" class="next">
+        <h2>Start a surge</h2>
+        <p id="surge-text">Chembur gets 20 times its normal orders.</p>
+        <div class="buttons">
+          <button id="surge" class="button yellow" type="button">Start the surge</button>
+          <button id="rain" class="button" type="button" aria-pressed="false">Heavy rain</button>
+        </div>
+      </li>
+      <li id="do-view">
+        <h2>With or without APP_NAME</h2>
+        <p>Without: each store works alone. With: the stores nearby help.</p>
+        <div class="choice" role="radiogroup" aria-label="What the map shows">
+          <label><input type="radio" name="view" value="without"><span>Without</span></label>
+          <label><input type="radio" name="view" value="with"><span>With</span></label>
+          <label><input type="radio" name="view" value="both" checked><span>Both</span></label>
+        </div>
+      </li>
+      <li id="do-compare">
+        <h2>Compare the numbers</h2>
+        <table class="numbers">
+          <thead><tr><td></td><th scope="col">Without</th><th scope="col">With</th></tr></thead>
+          <tbody>
+            <tr class="arrives"><th scope="row">Order now, arrives in<small>estimate near <span id="near-name">Chembur</span></small></th><td><b id="today-arrives"></b><small>minutes</small></td><td><b id="ours-arrives"></b><small>minutes</small></td></tr>
+            <tr><th scope="row">Orders waiting<small>not yet with a rider</small></th><td id="today-waiting"></td><td id="ours-waiting"></td></tr>
+            <tr><th scope="row">On time<small>within 15 minutes</small></th><td id="today-time"></td><td id="ours-time"></td></tr>
+            <tr><th scope="row">Lost orders<small>given up or refused</small></th><td id="today-lost"></td><td id="ours-lost"></td></tr>
+            <tr><th scope="row">Free riders<small>nothing to do</small></th><td id="today-idle"></td><td id="ours-idle"></td></tr>
+          </tbody>
+        </table>
+        <p class="small" id="refused" hidden></p>
+      </li>
+    </ol>
+    <details class="more" open>
+      <summary>More controls</summary>
+      <label class="row"><span>Store</span><select id="store"></select></label>
+      <label class="row"><span>Surge size</span><input id="size" type="range" min="15" max="25" value="20"><output id="size-text">20 times</output></label>
+      <label class="switch"><input id="closed" type="checkbox"><i></i><span id="closed-text">Close Chembur</span></label>
+      <h3>Ideas APP_NAME may use</h3>
+      <label class="switch"><input id="shift" type="checkbox" checked><i></i><span>Share the orders</span></label>
+      <label class="switch"><input id="borrow" type="checkbox" checked><i></i><span>Share the riders</span></label>
+      <label class="switch"><input id="group" type="checkbox" checked><i></i><span>Group the orders</span></label>
+    </details>
+    <p class="small">Click a rider on the map to see the trip and the reason for it. Click a store or an area to see how long orders take. Scroll on the map to zoom.</p>
+  </aside>
+</div>
+
+<!-- ==================================================== how it works -->
+<div data-page="how" class="how" hidden>
+  <section class="opening">
+    <div class="wide">
+      <h1>How APP_NAME helps</h1>
+      <p>When too many orders come to one store, the stores nearby help. It uses four ideas, one on top of the other.</p>
+    </div>
+  </section>
+  <div class="wide lesson">
+    <aside class="answer" aria-live="polite">
+      <p class="sum"><b id="meter"></b><span>of 100 orders<br>come on time</span></p>
+      <div id="meter-comb"></div>
+      <p id="meter-note"></p>
+    </aside>
+    <ol class="ideas">
+      <li data-idea="orders">
+        <div class="picture" id="picture-orders"></div>
+        <h2>Share the orders</h2>
+        <p>When the queue at Chembur gets long, new orders go to a store nearby that has time to pack them. The customer gets the same groceries, just from another store.</p>
+        <p class="example">On an average evening, other stores packed <span data-value="elsewhere"></span> of the <span data-value="nearOrders"></span> orders from the Chembur area.</p>
+      </li>
+      <li data-idea="riders">
+        <div class="picture" id="picture-riders"></div>
+        <h2>Share the riders</h2>
+        <p>A packed bag is no use without a rider. So a rider with nothing to do in Ghatkopar goes to Chembur, picks up the waiting bags there and delivers them.</p>
+        <p class="example">It is a short ride: about <span data-value="km"></span> km, or <span data-value="ride"></span> minutes. On an average evening, <span data-value="moved"></span> riders moved to Chembur.</p>
+      </li>
+      <li data-idea="group">
+        <div class="picture" id="picture-group"></div>
+        <h2>Group the orders</h2>
+        <p>Normally a rider takes one order, delivers it and rides back for the next. When the queue is long, one rider takes up to 3 orders for homes close to each other.</p>
+        <p class="example">Fewer trips back to the store means more orders delivered by the same riders.</p>
+      </li>
+      <li data-idea="pack">
+        <div class="picture" id="picture-pack"></div>
+        <h2>Pack at the right time</h2>
+        <p>Bags are packed when a rider is nearly there, so cold food does not wait. Until then, the packers work on other orders.</p>
+        <p class="example">This does not bring more orders on time. But less cold food spoils: in <span data-value="spoiledAfter"></span> of 100 orders instead of <span data-value="spoiledBefore"></span>.</p>
+      </li>
+    </ol>
+  </div>
+  <section class="closing">
+    <div class="wide">
+      <h2>Now try it yourself.</h2>
+      <a class="button dark" href="#live">See it live on the map</a>
+      <p>The numbers on this page are averages of the same <span data-value="runs"></span> simulated evenings as on the dashboard, with 20 times the normal orders at Chembur, in dry weather. The last step is the complete APP_NAME. It also says no right away to an order that would take more than <span data-value="turnAway"></span> minutes.</p>
+    </div>
+  </section>
+</div>
+
+</main>
+
+<footer class="bottom">
+  <div class="wide">
+    <p><b>APP_NAME</b><br>A prototype for Showdownn 2.0, NIT Durgapur</p>
+    <p>Orders, riders, stock and rain are simulated. Store positions and the map are real.</p>
+    <p>Map © OpenStreetMap contributors<br>Font: Anek Latin by Ek Type</p>
+  </div>
+</footer>
+<div id="tip" role="tooltip" hidden></div>
+
+<script type="application/json" id="web-data"><!--WEB_DATA--></script>
+<script type="application/json" id="map-data"><!--MAP_DATA--></script>
+<script type="application/json" id="benchmark"><!--BENCHMARK--></script>
+<script type="application/json" id="ideas"><!--IDEAS--></script>
+<script>
+"use strict";
+<!--MODULES-->
+</script>
+</body>
+</html>
