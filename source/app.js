@@ -786,7 +786,8 @@ function explainArea({ hex, side: i }) {
   // The engine keeps its reasons with each order. The newest order that went to this area's store explains it.
   const last = side.orders.findLast((o) => o.hex === hex && o.store === area.store && o.why?.options && evening().now - o.placedAt < data.detector.windowMin);
   if (!last) {
-    const reason = evening().storesNear[hex][0] === area.store ? "Nearest store" : `Nearest open store`;
+    const tooFar = i === OURS && state.switches.shift && distance(middleOf(data.hexagons[hex]), data.stores[area.store]) > SETTINGS.engine.maxStoreKm;
+    const reason = tooFar ? `No open store within ${SETTINGS.engine.maxStoreKm} km` : evening().storesNear[hex][0] === area.store ? "Nearest store" : "Nearest open store";
     return { options: estimateArea(evening(), side, hex), store: area.store, reason };
   }
   const { options, factor } = last.why, first = options[0], took = options.find((o) => o.store === area.store);

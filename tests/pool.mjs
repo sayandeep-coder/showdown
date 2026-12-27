@@ -8,9 +8,10 @@ import { isMainThread, parentPort, Worker } from "node:worker_threads";
 if (!isMainThread) {
   const { runScenario } = await import("./scenario.mjs");
   const { SETTINGS } = await import("../source/engine.js");
-  const defaults = { ...SETTINGS.engine };
+  const defaults = { ...SETTINGS.engine }, { roadFactor } = SETTINGS;
   parentPort.on("message", ({ index, job }) => {
     Object.assign(SETTINGS.engine, defaults, job.settings ?? {});
+    SETTINGS.roadFactor = job.roadFactor ?? roadFactor;
     const { all, zone, peak } = runScenario(job);
     parentPort.postMessage({ index, result: { all, zone, peak } });
   });

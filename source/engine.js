@@ -1052,7 +1052,7 @@ export function estimateArea(world, side, hex) {
   const order = { id: side.orders.length, ...place, items: [], cold: "ambient", placedAt: world.now, due: S.targetMin, promise: S.targetMin };
   const mayInsert = side.method === "engine" && side.plan.shift;
   side.orders.push(order);                 // the planner looks orders up by number, so it has to be in the list for a moment
-  const options = world.storesNear[hex].filter((s) => distance(world.data.stores[s], place) <= E.maxStoreKm).map((s) => {
+  const options = world.storesNear[hex].filter((s) => s === side.areas[hex].store || distance(world.data.stores[s], place) <= E.maxStoreKm).map((s) => {
     if (world.closed[s]) return { store: s, out: "closed" };
     const queue = side.stores[s].queue;
     if (mayInsert) return { store: s, out: null, eta: placeInQueue(world, side, s, order).arrives - world.now };
