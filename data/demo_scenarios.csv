@@ -1,0 +1,11 @@
+scenario_id,scenario_name,demand_multiplier,travel_time_factor,riders_per_store,closed_store_id,closed_from
+S1,Normal evening,1.0,1.0,8,,
+S2,Mild surge,1.5,1.0,8,,
+S3,Double demand,2.0,1.0,8,,
+S4,Double demand and light rain,2.0,1.1,8,,
+S5,Double demand and rain (main demo),2.0,1.25,8,,
+S6,Double demand and heavy rain,2.0,1.4,8,,
+S7,Triple demand and rain,3.0,1.25,8,,
+S8,Main demo with fewer riders,2.0,1.25,6,,
+S9,Main demo with more riders,2.0,1.25,10,,
+S10,"Main demo, Chembur closes",2.0,1.25,8,34556,19:45

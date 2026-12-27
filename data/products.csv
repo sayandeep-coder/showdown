@@ -1,0 +1,25 @@
+product_id,product_name,category,mrp_inr,popularity,rain_demand_factor,shelf_life_days
+101,Toned Milk 500 ml,Dairy,30,10.0,1.1,2
+102,Bread 400 g,Bakery,45,7.0,1.3,4
+103,Eggs 6 pack,Dairy,60,6.0,1.2,14
+104,Curd 400 g,Dairy,45,5.0,0.9,7
+105,Paneer 200 g,Dairy,95,4.0,1.1,7
+106,Butter 100 g,Dairy,62,3.0,1.1,90
+107,Onion 1 kg,Vegetables,40,6.0,1.2,10
+108,Potato 1 kg,Vegetables,35,5.0,1.2,14
+109,Tomato 500 g,Vegetables,30,5.0,1.0,5
+110,Ginger 100 g,Vegetables,20,3.0,1.5,14
+111,Banana 6 pcs,Fruits,45,4.0,0.8,4
+112,Rice 1 kg,Staples,75,3.0,1.0,180
+113,Atta 5 kg,Staples,260,2.0,1.0,90
+114,Toor Dal 1 kg,Staples,160,2.0,1.0,180
+115,Besan 500 g,Staples,60,2.0,2.0,120
+116,Tea 250 g,Beverages,140,3.0,1.6,365
+117,Cola 750 ml,Beverages,40,4.0,0.7,180
+118,Instant Noodles 4 pack,Snacks,60,5.0,1.8,240
+119,Potato Chips 90 g,Snacks,40,5.0,1.3,120
+120,Ice Cream 500 ml,Frozen,150,3.0,0.4,180
+121,Mosquito Repellent Refill,Household,85,2.0,1.6,730
+122,AA Batteries 4 pack,Household,90,1.0,2.0,1460
+123,Umbrella,Rainwear,349,0.5,8.0,1825
+124,Raincoat,Rainwear,499,0.3,8.0,1825
