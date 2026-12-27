@@ -60,11 +60,19 @@ export const SETTINGS = {
 
 export const METHODS = { nearest: "Nearest rider", simple: "Simple batching", engine: "Our engine" };
 
+/** What each part switches on: grouped trips, orders shifted to other stores, picking in step with riders... */
 export const PLANS = {
-  batching: { name: "Batching only", borrow: false, promises: false },
-  borrow: { name: "Batching and borrowed riders", borrow: true, promises: false },
-  full: { name: "Both, plus honest promises", borrow: true, promises: true },
+  batching: { name: "Batching only", group: true, shift: true, pickInStep: true, borrow: false, promises: false },
+  borrow: { name: "Batching and borrowed riders", group: true, shift: true, pickInStep: true, borrow: true, promises: false },
+  full: { name: "Both, plus honest promises", group: true, shift: true, pickInStep: true, borrow: true, promises: true },
 };
+
+/** The page's switches. With all of them off, our side does exactly what the nearest-rider side does. */
+function planFrom(plan) {
+  if (typeof plan === "string") return { key: plan, ...PLANS[plan] };
+  if (plan.auto) return planFrom("full");
+  return { key: "switches", name: "Switches", group: !!plan.group, shift: !!plan.shift, borrow: !!plan.borrow, pickInStep: false, promises: false };
+}
 
 const S = SETTINGS;
 const E = SETTINGS.engine;
@@ -113,16 +121,24 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function createWorld(data, { seed = 1, methods = ["nearest", "engine"], plan = "full" } = {}) {
   const world = {
-    data, seed, tick: 0, now: 0, orderCount: 0, rain: false,
+    data, seed, startPlan: plan, tick: 0, now: 0, orderCount: 0, rain: false,
     closed: data.stores.map(() => false),
     surges: data.stores.map(() => null),
     events: [],                 // what the judge changed and when, so an evening can be replayed exactly
     demand: data.stores.map((_, s) => newDemandStream(seed, s, data.samples[s].length)),
+    storesNear: data.hexagons.map((hexagon) => storesByDistance(data, middleOf(hexagon))),
     sides: [],
   };
   world.sides = methods.map((method) => createSide(world, method, plan));
   return world;
 }
+
+export const middleOf = ({ outline }) => ({
+  x: outline.reduce((sum, p) => sum + p[0], 0) / outline.length,
+  y: outline.reduce((sum, p) => sum + p[1], 0) / outline.length,
+});
+
+const storesByDistance = (data, place) => data.stores.map((_, s) => s).sort((a, b) => distance(data.stores[a], place) - distance(data.stores[b], place));
 
 /** One random stream per store: a surge at Chembur never changes the orders Powai receives. */
 function newDemandStream(seed, store, sampleCount) {
@@ -154,7 +170,7 @@ function createSide(world, method, plan) {
     }));
   });
   return {
-    method, plan: { key: plan, ...PLANS[plan] },
+    method, plan: planFrom(plan),
     stores: data.stores.map((store) => ({
       stock: store.stock.slice(), queue: [], ready: [],
       hold: null,               // why bags are ready but no rider has left yet
@@ -164,6 +180,8 @@ function createSide(world, method, plan) {
     recent: [],                 // last 5 minutes of demand, for the surge detector
     alarms: data.stores.map(() => null),
     log: [], turnedAwayLogged: -99,
+    areas: world.storesNear.map(([nearest]) => ({ store: nearest, from: null, changedAt: -99 })),   // who serves each hexagon
+    stages: null,               // what our engine has done about the current surge, and when
     waiting: [0], peak: { count: 0, at: 0 },      // orders not yet out of a store, noted every half minute
     trips: 0, ordersOnTrips: 0, idleMin: 0, shiftMin: 0, lastShare: -99,
   };
@@ -176,10 +194,16 @@ export function applyEvent(world, event) {
     world.surges[event.store] = { start: world.now, size: event.size };
     for (const side of world.sides) addLog(world, side, "demand", `Demand at ${storeName(world, event.store)} starts climbing to ${event.size} times normal`, event.store);
   }
+  if (event.type === "surgeStop") {
+    // Demand fades from where it is now, over the usual 5 minutes.
+    const { buildMin, holdMin } = S.surge;
+    world.surges[event.store] = { start: world.now - buildMin - holdMin, size: surgeLevel(world.surges[event.store], world.now) };
+  }
+  if (event.type === "switches") for (const side of world.sides) if (side.method === "engine") side.plan = planFrom(event);
   if (event.type === "rain") setRain(world, event.on);
   if (event.type === "closed") setClosed(world, event.store, event.closed);
   if (event.type === "plan") {
-    world.sides.forEach((side) => { if (side.method === "engine") side.plan = { key: event.plan, ...PLANS[event.plan] }; });
+    world.sides.forEach((side) => { if (side.method === "engine") side.plan = planFrom(event.plan); });
     for (const side of world.sides) if (side.method === "engine") addLog(world, side, "plan", `Plan changed to: ${PLANS[event.plan].name.toLowerCase()}`);
   }
 }
@@ -218,8 +242,8 @@ function setClosed(world, s, closed) {
 
 const storeName = (world, s) => world.data.stores[s].name;
 
-function addLog(world, side, kind, text, store = null) {
-  side.log.push({ now: world.now, kind, text, store });
+function addLog(world, side, kind, text, store = null, more = {}) {
+  side.log.push({ now: world.now, kind, text, store, ...more });
 }
 
 // ===================================================================== demand
@@ -287,6 +311,7 @@ function stepSide(world, side, arrivals) {
   startPicking(world, side);
   sendRiders(world, side);
   if (side.method === "engine") shareRiders(world, side);
+  updateAreas(world, side);
   const waiting = countWaiting(side);
   if (waiting > side.peak.count) side.peak = { count: waiting, at: world.now };
   if (world.tick % 5 === 0) side.waiting.push(waiting);
@@ -340,7 +365,7 @@ function cancelOldOrders(world, side) {
 }
 
 function placeOrder(world, side, order) {
-  if (side.method === "engine") chooseStore(world, side, order);
+  if (side.method === "engine" && side.plan.shift) chooseStore(world, side, order);
   else useNearestStore(world, side, order);
 }
 
@@ -372,7 +397,7 @@ function startPicking(world, side) {
   side.stores.forEach((store, s) => {
     for (const picker of store.pickers) {
       if (picker.order !== null || !store.queue.length) continue;
-      const position = side.method === "engine" ? nextToPick(world, side, s) : 0;
+      const position = side.method === "engine" && side.plan.pickInStep ? nextToPick(world, side, s) : 0;
       if (position < 0) return;
       const [id] = store.queue.splice(position, 1);
       picker.order = id;
@@ -421,6 +446,7 @@ function startTrip(world, side, rider, ids, why) {
   }
   side.trips++;
   side.ordersOnTrips += ids.length;
+  if (ids.length > 1) markStage(world, side, "grouped");
   startLeg(rider, side.orders[ids[0]]);
 }
 
@@ -471,9 +497,9 @@ function sendRiders(world, side) {
     if (!store.ready.length) { store.hold = null; return; }
     for (const rider of idleRidersAt(side, s)) {
       if (!store.ready.length) break;
-      const trip = side.method === "nearest" ? oldestBag(world, side, s)
-        : side.method === "simple" ? oldestBags(world, side, s)
-        : bestTrip(world, side, s);
+      const trip = side.method === "simple" ? oldestBags(world, side, s)
+        : side.method === "engine" && side.plan.group ? bestTrip(world, side, s)
+        : oldestBag(world, side, s);
       if (!trip) break;
       startTrip(world, side, rider, trip.ids, trip.why);
     }
@@ -535,7 +561,9 @@ function watchForSurges(world, side, arrivals) {
     const alarm = side.alarms[s];
     if (!alarm) {
       if (count >= minOrders && poissonTail(count, normal) < p) {
+        if (!surgeOn(side)) side.stages = {};
         side.alarms[s] = { since: world.now, count, normal, calmSince: null };
+        markStage(world, side, "detected");
         addLog(world, side, "surge", `Surge detected at ${storeName(world, s)}: ${count} orders in ${windowMin} minutes, normally ${Math.max(1, Math.round(normal))}`, s);
       }
       return;
@@ -558,6 +586,13 @@ export const waitingAt = (side, s) => {
 };
 
 const surgeOn = (side) => side.alarms.some(Boolean);
+
+/** Notes the first time, and how often, our engine did something about the surge now running. */
+function markStage(world, side, name) {
+  if (!surgeOn(side)) return;
+  const stage = (side.stages[name] ??= { at: world.now, count: 0 });
+  stage.count++;
+}
 
 // ===================================================================== our engine: 2. estimate and choose a store
 
@@ -607,13 +642,14 @@ function planStore(world, side, s, queue, extraRider = null, expectedOrders = 0)
   const riders = riderFreeTimes(world, side, s);
   if (extraRider !== null) riders.push(extraRider);
   const slow = world.rain ? S.rain.travelFactor : 1;
+  const bagsPerTrip = side.method === "nearest" || (side.method === "engine" && !side.plan.group) ? 1 : S.maxPerTrip;
   let left = jobs.slice();
   while (left.length) {
     if (!riders.length) { for (const job of left) { job.leaveAt = world.now + 60; job.onTrip = 1; } break; }
     const r = indexOfMin(riders);
     const leaveAt = Math.max(riders[r], left.reduce((t, job) => Math.min(t, job.readyAt), Infinity));
     const trip = [], rest = [];
-    for (const job of left) (trip.length < S.maxPerTrip && job.readyAt <= leaveAt ? trip : rest).push(job);
+    for (const job of left) (trip.length < bagsPerTrip && job.readyAt <= leaveAt ? trip : rest).push(job);
     for (const job of trip) { job.leaveAt = leaveAt; job.onTrip = trip.length; }
     const ride = trip[0].id === null ? 4 * slow : directMin(world, side.orders[trip[0].id], s);
     riders[r] = leaveAt + 2 * ride + S.handoverMin + (trip.length - 1) * (E.legMin * slow + S.handoverMin);
@@ -922,7 +958,8 @@ function logMove(world, side, from, to) {
   const line = side.log.findLast((l) => l.key === key && world.now - l.now < 3);
   const riders = (line?.riders ?? 0) + 1;
   const text = `${plural(riders, "rider")} sent from ${storeName(world, from)} to ${storeName(world, to)}`;
-  if (line) { line.riders = riders; line.text = text; } else side.log.push({ now: world.now, kind: "move", text, store: to, key, riders });
+  if (line) { line.riders = riders; line.text = text; } else addLog(world, side, "move", text, to, { key, riders });
+  markStage(world, side, "borrowed");
 }
 
 /** After the last drop: go back, or go where this rider rescues the most orders. */
@@ -950,7 +987,64 @@ function chooseNextStore(world, side, rider) {
   const home = options.find((o) => o.store === rider.base) ?? null;
   const top = options.reduce((a, b) => (b.saved > a.saved ? b : a));
   const goes = !home || top.saved - home.saved >= E.worthMoving ? top : home;
+  if (goes.store !== rider.base && goes.store !== rider.home) logMove(world, side, rider.base, goes.store);
   sendToStore(world, rider, goes.store, { type: "next", to: goes.store, from: rider.base, options: options.sort((a, b) => b.saved - a.saved).slice(0, 4), stays: goes === home });
+}
+
+// ===================================================================== areas: the result, drawn as hexagons
+
+/**
+ * Which store serves each hexagon. Nothing here decides anything: every order has already been sent.
+ * While we shift orders, a hexagon belongs to the store that received most of its orders in the last
+ * 5 minutes. Without recent orders, or for a method that never shifts, it belongs to the nearest open store.
+ */
+function updateAreas(world, side) {
+  const shifting = side.method === "engine" && side.plan.shift;
+  const received = shifting ? recentOrdersByArea(world, side) : new Map();
+  side.areas.forEach((area, hex) => {
+    const nearest = world.storesNear[hex].find((s) => !world.closed[s]) ?? area.store;
+    const counts = received.get(hex);
+    let store = nearest;
+    if (counts) {
+      const most = Math.max(...counts.values());
+      const leaders = [...counts.keys()].filter((s) => counts.get(s) === most);
+      // In a tie the present store keeps the area, so boundaries do not flicker.
+      store = leaders.includes(area.store) ? area.store : leaders.includes(nearest) ? nearest : leaders[0];
+    }
+    if (store === area.store) return;
+    const name = world.data.areaNames?.[hex];
+    addLog(world, side, "area", `${name ? `${name} area` : "One area"} moved from ${storeName(world, area.store)} to ${storeName(world, store)}`, store, { hex, from: area.store });
+    if (side.alarms[area.store]) markStage(world, side, "moved");
+    side.areas[hex] = { store, from: area.store, changedAt: world.now };
+  });
+}
+
+function recentOrdersByArea(world, side) {
+  const received = new Map();
+  for (let i = side.orders.length - 1; i >= 0 && side.orders[i].placedAt > world.now - world.data.detector.windowMin; i--) {
+    const { hex, store } = side.orders[i];
+    if (store === null || world.closed[store]) continue;
+    if (!received.has(hex)) received.set(hex, new Map());
+    received.get(hex).set(store, (received.get(hex).get(store) ?? 0) + 1);
+  }
+  return received;
+}
+
+/** What an order placed in this hexagon now would be told by each nearby store. Changes nothing. */
+export function estimateArea(world, side, hex) {
+  const place = middleOf(world.data.hexagons[hex]);
+  const order = { id: side.orders.length, ...place, items: [], cold: "ambient", placedAt: world.now, due: S.targetMin, promise: S.targetMin };
+  const mayInsert = side.method === "engine" && side.plan.shift;
+  side.orders.push(order);                 // the planner looks orders up by number, so it has to be in the list for a moment
+  const options = world.storesNear[hex].filter((s) => distance(world.data.stores[s], place) <= E.maxStoreKm).map((s) => {
+    if (world.closed[s]) return { store: s, out: "closed" };
+    const queue = side.stores[s].queue;
+    if (mayInsert) return { store: s, out: null, eta: placeInQueue(world, side, s, order).arrives - world.now };
+    const job = planStore(world, side, s, [...queue, order.id]).find((j) => j.id === order.id);
+    return { store: s, out: null, eta: arrivalFrom(world, job, order, s) - world.now };
+  });
+  side.orders.pop();
+  return options;
 }
 
 // ===================================================================== scores
@@ -1000,7 +1094,7 @@ export function scoreSide(world, side, { from = 0, to = Infinity, zone = null } 
 
 /** The same evening under another method: replays every order and every change the judge made. */
 export function replaySide(world, method) {
-  const copy = createWorld(world.data, { seed: world.seed, methods: [method] });
+  const copy = createWorld(world.data, { seed: world.seed, methods: [method], plan: world.startPlan });
   for (const event of world.events) {
     while (copy.tick < event.tick) stepWorld(copy);
     applyEvent(copy, event);

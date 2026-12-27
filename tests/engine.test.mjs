@@ -1,61 +1,9 @@
 /* Run with:  node --test tests/ */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  applyEvent, copyForPlan, createWorld, distance, poissonTail, replaySide, rideMin, scorePlan, scoreSide, SETTINGS, stepWorld,
-} from "../source/engine.js";
+import { applyEvent, copyForPlan, createWorld, poissonTail, scorePlan, scoreSide, SETTINGS, stepWorld } from "../source/engine.js";
+import { ALL, checkRules, near, orderFacts, outcome } from "./rules.mjs";
 import { CHEMBUR, data, runScenario } from "./scenario.mjs";
-
-const ALL = ["nearest", "simple", "engine"];
-const OPEN_STATES = ["queued", "picking", "ready", "out"];
-const near = (a, b, slack = 1e-6) => Math.abs(a - b) <= slack;
-
-/** Everything that must be true after every single step, for every method. */
-function checkRules(world) {
-  for (const side of world.sides) {
-    const seenAt = new Map();                       // order id -> the one place that holds it
-    const hold = (id, place) => {
-      assert.ok(!seenAt.has(id), `order ${id} is in two places: ${seenAt.get(id)} and ${place}`);
-      seenAt.set(id, place);
-    };
-    side.stores.forEach((store, s) => {
-      assert.ok(store.stock.every((n) => n >= 0), `${side.method}: stock below zero at store ${s}`);
-      store.queue.forEach((id) => hold(id, "queued"));
-      store.ready.forEach((id) => hold(id, "ready"));
-      store.pickers.forEach((p) => { if (p.order !== null) hold(p.order, "picking"); });
-    });
-    for (const rider of side.riders) {
-      assert.ok(rider.stops.length <= SETTINGS.maxPerTrip, "trip has more than 3 orders");
-      rider.stops.forEach((id) => hold(id, "out"));
-      if (rider.trip) {
-        assert.ok(rider.trip.orders.length >= 1 && rider.trip.orders.length <= SETTINGS.maxPerTrip);
-        for (const id of rider.trip.orders) {
-          const order = side.orders[id];
-          assert.ok(order.pickedAt !== null && order.pickedAt <= rider.trip.leftAt + 1e-9, `order ${id} left before it was picked`);
-        }
-      } else assert.equal(rider.stops.length, 0);
-      if (rider.status === "idle") assert.ok(distance(rider, data.stores[rider.at]) < 1e-6, "an idle rider must be standing in a store");
-      // A rider can never jump: one step moves them at most one step's ride.
-      const before = rider.testPosition;
-      if (before) assert.ok(rideMin({ rain: false }, distance(before, rider)) <= SETTINGS.stepMin + 1e-6, `${rider.name} moved too far in one step`);
-      Object.defineProperty(rider, "testPosition", { value: { x: rider.x, y: rider.y }, configurable: true, enumerable: false });
-    }
-    const open = new Set(side.open);
-    assert.equal(open.size, side.open.length);
-    for (const order of side.orders) {
-      if (open.has(order.id)) {
-        assert.ok(OPEN_STATES.includes(order.state));
-        assert.equal(seenAt.get(order.id), order.state, `order ${order.id} says ${order.state}`);
-      } else {
-        assert.ok(order.state === "delivered" || order.state === "lost", `order ${order.id} is closed but ${order.state}`);
-        assert.ok(!seenAt.has(order.id), `finished order ${order.id} is still held somewhere`);
-      }
-    }
-  }
-}
-
-const orderFacts = (side) => side.orders.map((o) => [o.id, o.placedAt, o.x, o.y, o.zone, o.items]);
-const outcome = (side) => side.orders.map((o) => [o.id, o.state, o.store, o.leftAt, o.endedAt, o.rider]);
 
 for (const [name, options] of Object.entries({
   "20x": { surge: 20 }, "25x in heavy rain": { surge: 25, rain: true }, "a normal evening": { surge: 1 },
@@ -124,28 +72,6 @@ test("closing every store loses orders but breaks nothing", () => {
   for (let i = 0; i < 200; i++) { stepWorld(world); checkRules(world); }
   for (const side of world.sides) assert.ok(scoreSide(world, side).lost.closed > 0);
 });
-
-for (const seed of [21, 22, 23]) {
-  test(`any control, pressed at any time, keeps the rules (random presses, set ${seed})`, () => {
-    let state = seed;
-    const roll = (n) => { state = (state * 1103515245 + 12345) & 0x7fffffff; return Math.floor((state / 0x7fffffff) * n) % n; };
-    const world = createWorld(data, { seed, methods: ALL });
-    for (let tick = 0; tick < 900; tick++) {
-      if (roll(12) === 0) {
-        const store = roll(8);
-        const event = [
-          { type: "surge", store, size: 1 + roll(25) }, { type: "rain", on: roll(2) === 1 },
-          { type: "closed", store, closed: roll(2) === 1 }, { type: "plan", plan: ["batching", "borrow", "full"][roll(3)] },
-        ][roll(4)];
-        applyEvent(world, event);
-        checkRules(world);
-      }
-      stepWorld(world);
-      checkRules(world);
-    }
-    for (const [i, method] of ALL.entries()) assert.deepEqual(outcome(replaySide(world, method)), outcome(world.sides[i]), "a replay must match the live run");
-  });
-}
 
 test("our engine borrows riders only from stores that keep at least 2, and sends them home", () => {
   let moves = 0;
