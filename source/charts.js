@@ -96,6 +96,36 @@ export function moves(host, { rows: list, max, show, names, name }) {
   });
 }
 
+/** Bars that lie down, one for each method, with parts of different colours. rows: [{ label, strong, parts: [{ name, value, colour }] }] */
+export function stacks(host, { rows: list, max, show, name }) {
+  chart(host, (width) => {
+    const narrow = width < 460, left = narrow ? 0 : 138, step = narrow ? 58 : 44, room = width - left - 58;
+    return svg("svg", { width, height: step * list.length, role: "img", "aria-label": name }, ...list.map(({ label, strong, parts }, i) => {
+      const y = i * step + (narrow ? 26 : 9), sum = parts.reduce((n, p) => n + p.value, 0);
+      let x = left;
+      const bars = parts.filter((p) => p.value > 0.05).map((p) => { const w = (p.value / max) * room, node = svg("rect", { x, y, width: Math.max(1.5, w - 2), height: 24, fill: p.colour }); x += w; return node; });
+      return tip(svg("g", {}, svg("rect", { x: 0, y: i * step, width, height: step, fill: "transparent" }),
+        words(0, narrow ? y - 7 : y + 18, label, { fill: TAR, "font-size": 16, "font-weight": strong ? 700 : 500 }), ...bars,
+        words(x + 8, y + 18, show(sum), { fill: TAR, "font-size": 17, "font-weight": 700 })), [`${label}: ${show(sum)}`, ...parts.map((p) => `${p.name}: ${p.value.toFixed(1)}%`)]);
+    }));
+  });
+}
+
+/** One small hexagon for each evening. rows: [{ label, note, cells: [{ kind, lines }] }] */
+export function evenings(host, { rows: list, name }) {
+  chart(host, (width) => {
+    const down = 2, across = list[0].cells.length / down, wide = width / (across + 0.5), r = wide / Math.sqrt(3), step = 21 + (1.5 * (down - 1) + 2) * r + 13;
+    return svg("svg", { width, height: step * list.length, role: "img", "aria-label": name, class: "evenings" }, ...list.flatMap(({ label, note, cells }, i) => {
+      const top = i * step;
+      return [words(0, top + 14, label, { fill: TAR, "font-size": 15, "font-weight": 500 }), words(width, top + 14, note, { fill: TAR, "font-size": 15, "font-weight": 700, "text-anchor": "end" }),
+        ...cells.map(({ kind, lines }, j) => {
+          const row = Math.floor(j / across), x = wide * ((j % across) + 0.5 + row / 2), y = top + 21 + r + row * 1.5 * r, s = r * 0.9;
+          return tip(svg("path", { d: `M${[0, 1, 2, 3, 4, 5].map((k) => { const t = ((60 * k - 30) * Math.PI) / 180; return `${(x + s * Math.cos(t)).toFixed(1)} ${(y + s * Math.sin(t)).toFixed(1)}`; }).join("L")}z`, class: kind }), lines);
+        })];
+    }));
+  });
+}
+
 /** 100 hexagons, filled from left to right: first the orders on time without our engine, then the ones it adds. */
 export function honeycomb(host, { before, after, name, across = 0 }) {
   const kind = (i) => (i < Math.min(before, after) ? "was" : i < after ? "more" : i < before ? "less" : "rest");

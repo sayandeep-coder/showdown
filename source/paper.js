@@ -103,7 +103,7 @@ function paperCity(ground) {
         c.font = `${main ? 700 : 600} ${size}px "Anek Latin"`;
         const w = c.measureText(name).width + (main ? 18 : 12), h = size + (main ? 9 : 6);
         let [x, y] = put(spot, main ? peak : 0.12);
-        if (main) { c.beginPath(); c.moveTo(...put(spot)); c.lineTo(x, y); c.strokeStyle = TAR; c.lineWidth = 2.5; c.stroke(); x -= w / 2; y -= h; } else { x += scale * 0.33; y -= h / 2; }
+        if (main) { c.beginPath(); c.moveTo(...put(spot)); c.lineTo(x, y); c.strokeStyle = TAR; c.lineWidth = 2.5; c.stroke(); x -= w / 2; y -= h; } else { x = Math.min(x + scale * 0.33, c.canvas.width / dpr - w - 3); y -= h / 2; }
         c.beginPath(); c.roundRect(x, y, w, h, 3); c.fillStyle = main ? TAR : "#fff"; c.fill(); c.strokeStyle = TAR; c.lineWidth = 1.2; c.stroke();
         c.fillStyle = main ? "#fff" : TAR; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(name, x + w / 2, y + h / 2 + 1.5);
       });

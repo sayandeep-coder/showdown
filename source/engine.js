@@ -4,6 +4,7 @@
  * The page, the tests and the benchmark all import this one file, so the result a judge sees
  * live comes from the same code as the published numbers.
  *
+ * Every ride follows the real streets (OpenStreetMap), so a winding way takes longer than a straight one.
  * Units are minutes and kilometres. "now" is minutes since the demo starts at 18:30.
  *
  * How the pieces fit:
@@ -19,7 +20,7 @@ export const SETTINGS = {
   stepMin: 0.1,                 // one step is 6 seconds
   surge: { buildMin: 2, holdMin: 20, fadeMin: 5, maxSize: 25 },
   riderKmh: 18,
-  roadFactor: 1.4,              // road distance divided by straight-line distance
+  roadFactor: 1.4,              // only for tests without a street map: road distance divided by straight-line distance
   handoverMin: 1.5,
   rain: { travelFactor: 1.35, ridersStop: 0.25 },
   targetMin: 15,                // both methods are judged on this, always
@@ -35,33 +36,35 @@ export const SETTINGS = {
     clearlyFasterMin: 2,        // leave the nearest store only if another is at least this much faster
     targetBufferMin: 0.5,       // aim to be this early, because estimates are not exact
     turnAwayMin: 28,
+    surgePadMin: 3,             // in a surge late orders took about 6 minutes longer than planned, so customers are told more
     promisePadMin: 3,           // added to the estimate before we promise it to the customer
     lateDueMin: 27,             // planning deadline for orders that cannot make 15 minutes
     lateRideWeight: 3,          // late orders avoid long rides, which take a rider away for half an hour...
     lateQueueWeight: 2.5,       // ...and avoid stores with a picking list
     // choosing a trip
     lateValue: 0.2,             // worth of a late delivery, when one on time is worth 1
-    spoiledCost: 0.5,
-    freshSpareMin: 2,           // keep this many minutes in hand before cold food spoils
+    spoiledCost: 1.3,           // spoiled food is worse than late food
+    freshSpareMin: 1,           // keep this many minutes in hand before cold food spoils
     urgency: 0.6,               // how much we discount an order that could just as well take the next rider
-    riderMinuteCost: 0.025,     // worth of a rider's minute while bags are piling up
+    riderMinuteCost: 0.06,      // worth of a rider's minute while bags are piling up
     holdMin: 0.8,               // longest a rider waits for a bag that is nearly picked
     reserveRiders: 3,           // during a surge, keep this many in the store for orders that can be on time
     lateRescueMin: 24,          // but a late order this old goes at once, before the customer cancels
     legMin: 2.3,                // typical ride between two doors in one trip, used in estimates
     // sharing riders
-    keepAtDonor: 2,
+    keepAtDonor: 4,             // a store that lends riders always keeps this many
     donorCaution: 1.6,          // a store keeps this many times the riders its own orders need
     shareEveryMin: 0.5,
-    worthMoving: 1.1,           // a move must be worth this many on-time orders
+    worthMoving: 1.6,           // a move must be worth this many on-time orders
     lookAheadMin: 4,            // during a surge, plan riders for the orders expected in this time
   },
 };
 
-export const METHODS = { nearest: "Nearest rider", simple: "Simple batching", engine: "Our engine" };
+export const METHODS = { nearest: "Nearest rider", simple: "Simple batching", eta: "Earliest arrival", engine: "Our engine" };
 
 /** What each part switches on: grouped trips, orders shifted to other stores, picking in step with riders... */
 export const PLANS = {
+  alone: { name: "Each store alone", group: false, shift: false, pickInStep: false, borrow: false, promises: false },
   batching: { name: "Batching only", group: true, shift: true, pickInStep: true, borrow: false, promises: false },
   borrow: { name: "Batching and borrowed riders", group: true, shift: true, pickInStep: true, borrow: true, promises: false },
   full: { name: "Both, plus honest promises", group: true, shift: true, pickInStep: true, borrow: true, promises: true },
@@ -103,9 +106,15 @@ export function poissonTail(count, mean) {
 
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Minutes to ride a straight-line distance, allowing for real roads and rain. */
+/** Kilometres by street between two places. Every ride and every estimate in this file uses this. */
+export const travelKm = (world, a, b) => (world.data.roads ? world.data.roads.km(a, b) : distance(a, b) * S.roadFactor);
+
+/** Kilometres a rider still has to go to the next stop. */
+const kmLeft = (rider) => (rider.leg ? Math.max(0, rider.leg.km - rider.leg.done) : 0);
+
+/** Minutes to ride this many kilometres of street, slower in rain. */
 export function rideMin(world, km) {
-  return (km * S.roadFactor / S.riderKmh) * 60 * (world.rain ? S.rain.travelFactor : 1);
+  return (km / S.riderKmh) * 60 * (world.rain ? S.rain.travelFactor : 1);
 }
 
 export function clockText(now) {
@@ -116,6 +125,127 @@ export function clockText(now) {
 const indexOfMin = (list) => { let m = 0; for (let i = 1; i < list.length; i++) if (list[i] < list[m]) m = i; return m; };
 const removeFrom = (list, item) => { const i = list.indexOf(item); if (i >= 0) list.splice(i, 1); };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ===================================================================== the streets
+
+/**
+ * Street distances over the OpenStreetMap roads that are saved with the page. A door joins the nearest
+ * street where that street passes it, and the way from there is the shortest path (Dijkstra).
+ * One search gives the distance from a place to the whole city, so it is kept and used again.
+ */
+export function buildRoads(map, stores, keep = 400) {
+  const u = map.unitKm, count = map.nodes.length / 2, X = new Float64Array(count), Y = new Float64Array(count);
+  for (let i = 0, x = 0, y = 0; i < count; i++) { x += map.nodes[2 * i]; y += map.nodes[2 * i + 1]; X[i] = x * u; Y[i] = y * u; }
+  const from = [], to = [], length = [], shape = [], along = [];
+  for (const flat of map.roads) {
+    for (let i = 0, a = 0; i < flat.length;) {
+      a += flat[i];
+      const b = a + flat[i + 1], bends = flat[i + 2], points = [X[a], Y[a]], km = [0];
+      let x = X[a] / u, y = Y[a] / u;
+      const add = (px, py) => { const n = points.length; km.push(km.at(-1) + Math.hypot(px - points[n - 2], py - points[n - 1])); points.push(px, py); };
+      for (let j = i + 3; j < i + 3 + 2 * bends; j += 2) { x += flat[j]; y += flat[j + 1]; add(x * u, y * u); }
+      add(X[b], Y[b]);
+      from.push(a); to.push(b); length.push(km.at(-1)); shape.push(points); along.push(km);
+      i += 3 + 2 * bends;
+    }
+  }
+  // For every junction, the roads that meet there.
+  const first = new Int32Array(count + 1);
+  for (let e = 0; e < from.length; e++) { first[from[e] + 1]++; first[to[e] + 1]++; }
+  for (let i = 0; i < count; i++) first[i + 1] += first[i];
+  const fill = first.slice(), next = new Int32Array(first[count]), cost = new Float64Array(first[count]);
+  for (let e = 0; e < from.length; e++) {
+    next[fill[from[e]]] = to[e]; cost[fill[from[e]]++] = length[e];
+    next[fill[to[e]]] = from[e]; cost[fill[to[e]]++] = length[e];
+  }
+  // Roads by square of 250 metres, to find the nearest one quickly.
+  const CELL = 0.25, cells = new Map(), key = (i, j) => i * 100003 + j;
+  shape.forEach((p, e) => {
+    const touched = new Set();
+    for (let k = 2; k < p.length; k += 2) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]) / 0.1));
+      for (let q = 0; q <= steps; q++) touched.add(key(Math.floor((p[k - 2] + ((p[k] - p[k - 2]) * q) / steps) / CELL), Math.floor((p[k - 1] + ((p[k + 1] - p[k - 1]) * q) / steps) / CELL)));
+    }
+    for (const c of touched) { if (!cells.has(c)) cells.set(c, []); cells.get(c).push(e); }
+  });
+
+  /** The nearest point on a street: which road, how far along it, and how far away it is. */
+  function join(x, y) {
+    let best = null;
+    const ci = Math.floor(x / CELL), cj = Math.floor(y / CELL);
+    for (let ring = 1; ring < 12 && (!best || best.off > (ring - 1) * CELL); ring++) {
+      for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) for (const e of cells.get(key(ci + i, cj + j)) ?? []) {
+        const p = shape[e];
+        for (let k = 2; k < p.length; k += 2) {
+          const dx = p[k] - p[k - 2], dy = p[k + 1] - p[k - 1];
+          const share = Math.max(0, Math.min(1, ((x - p[k - 2]) * dx + (y - p[k - 1]) * dy) / (dx * dx + dy * dy || 1)));
+          const off = Math.hypot(p[k - 2] + dx * share - x, p[k - 1] + dy * share - y);
+          if (!best || off < best.off) best = { road: e, off, at: along[e][k / 2 - 1] + share * (along[e][k / 2] - along[e][k / 2 - 1]) };
+        }
+      }
+    }
+    return best;
+  }
+
+  const heapNode = new Int32Array(4 * from.length + 8), heapKm = new Float64Array(4 * from.length + 8);
+  /** Street kilometres from one place to every junction. */
+  function reach(place) {
+    const km = new Float32Array(count).fill(Infinity);
+    let size = 0;
+    const push = (node, d) => {
+      let i = size++;
+      for (; i > 0;) { const up = (i - 1) >> 1; if (heapKm[up] <= d) break; heapNode[i] = heapNode[up]; heapKm[i] = heapKm[up]; i = up; }
+      heapNode[i] = node; heapKm[i] = d;
+    };
+    const seed = (node, d) => { if (d < km[node]) { km[node] = d; push(node, d); } };
+    seed(from[place.road], place.at);
+    seed(to[place.road], length[place.road] - place.at);
+    while (size) {
+      const node = heapNode[0], d = heapKm[0], lastNode = heapNode[--size], lastKm = heapKm[size];
+      for (let i = 0; ;) {
+        let down = 2 * i + 1;
+        if (down >= size) { heapNode[i] = lastNode; heapKm[i] = lastKm; break; }
+        if (down + 1 < size && heapKm[down + 1] < heapKm[down]) down++;
+        if (heapKm[down] >= lastKm) { heapNode[i] = lastNode; heapKm[i] = lastKm; break; }
+        heapNode[i] = heapNode[down]; heapKm[i] = heapKm[down]; i = down;
+      }
+      if (d > km[node] + 1e-5) continue;           // 1 centimetre: finer than that is only rounding
+      for (let i = first[node]; i < first[node + 1]; i++) {
+        const far = d + cost[i];
+        if (far < km[next[i]] - 1e-5) { km[next[i]] = far; push(next[i], far); }
+      }
+    }
+    return km;
+  }
+
+  const places = new Map(), known = new WeakMap();     // by position, and by order or store
+  function placeOf(thing) {
+    const { x, y } = thing, before = known.get(thing);
+    if (before && before.x === x && before.y === y) return before;      // riders move, so their position is checked
+    const name = `${x},${y}`;
+    let place = places.get(name);
+    if (!place) {
+      place = { ...join(x, y), x, y, km: null, isStore: false };
+      places.set(name, place);
+      // Forget the oldest searches, or a long evening would fill the memory. Stores stay for ever.
+      if (places.size > keep) for (const [old, p] of places) if (!p.isStore) { p.km = null; places.delete(old); break; }
+    }
+    known.set(thing, place);
+    return place;
+  }
+  for (const store of stores) placeOf(store).isStore = true;
+
+  /** The search always starts from the store, or else from the more western door, so the answer never depends on what came before. */
+  function km(a, b) {
+    if (a.x === b.x && a.y === b.y) return 0;
+    let p = placeOf(a), q = placeOf(b);
+    if (q.isStore !== p.isStore ? q.isStore : q.x < p.x || (q.x === p.x && q.y < p.y)) [p, q] = [q, p];
+    p.km ??= reach(p);
+    const direct = p.road === q.road ? Math.abs(p.at - q.at) : Infinity;
+    return p.off + q.off + Math.min(direct, p.km[from[q.road]] + q.at, p.km[to[q.road]] + length[q.road] - q.at);
+  }
+  return { km };
+}
 
 // ===================================================================== the world
 
@@ -366,6 +496,7 @@ function cancelOldOrders(world, side) {
 
 function placeOrder(world, side, order) {
   if (side.method === "engine" && side.plan.shift) chooseStore(world, side, order);
+  else if (side.method === "eta") useFastestStore(world, side, order);
   else useNearestStore(world, side, order);
 }
 
@@ -410,8 +541,8 @@ function startPicking(world, side) {
 
 // ===================================================================== riders
 
-function startLeg(rider, to) {
-  rider.leg = { x0: rider.x, y0: rider.y, x1: to.x, y1: to.y, km: distance(rider, to), done: 0 };
+function startLeg(world, rider, to) {
+  rider.leg = { x0: rider.x, y0: rider.y, x1: to.x, y1: to.y, km: travelKm(world, rider, to), done: 0 };
 }
 
 function sendToStore(world, rider, s, why = null) {
@@ -419,7 +550,7 @@ function sendToStore(world, rider, s, why = null) {
   rider.at = null;
   rider.base = s;
   rider.why = why;
-  startLeg(rider, world.data.stores[s]);
+  startLeg(world, rider, world.data.stores[s]);
 }
 
 function stopRiding(rider) {
@@ -447,7 +578,7 @@ function startTrip(world, side, rider, ids, why) {
   side.trips++;
   side.ordersOnTrips += ids.length;
   if (ids.length > 1) markStage(world, side, "grouped");
-  startLeg(rider, side.orders[ids[0]]);
+  startLeg(world, rider, side.orders[ids[0]]);
 }
 
 function moveRider(world, side, rider) {
@@ -462,6 +593,8 @@ function moveRider(world, side, rider) {
   rider.x = leg.x0 + (leg.x1 - leg.x0) * share;
   rider.y = leg.y0 + (leg.y1 - leg.y0) * share;
   if (share < 1) return;
+  rider.x = leg.x1;             // exactly at the door, not a rounding error away from it
+  rider.y = leg.y1;
   rider.leg = null;
   if (rider.status === "riding") {
     rider.status = "handover";
@@ -481,7 +614,7 @@ function finishDrop(world, side, rider) {
   removeFrom(side.open, order.id);
   if (rider.stops.length) {
     rider.status = "riding";
-    startLeg(rider, side.orders[rider.stops[0]]);
+    startLeg(world, rider, side.orders[rider.stops[0]]);
     return;
   }
   rider.trip = null;
@@ -498,6 +631,7 @@ function sendRiders(world, side) {
     for (const rider of idleRidersAt(side, s)) {
       if (!store.ready.length) break;
       const trip = side.method === "simple" ? oldestBags(world, side, s)
+        : side.method === "eta" ? oldestBags(world, side, s, 0)
         : side.method === "engine" && side.plan.group ? bestTrip(world, side, s)
         : oldestBag(world, side, s);
       if (!trip) break;
@@ -521,6 +655,25 @@ function useNearestStore(world, side, order) {
   joinStore(side, order, best, side.stores[best].queue.length);
 }
 
+/**
+ * Earliest arrival: a stronger rival, used only in the benchmark. It knows every queue and every rider in
+ * the city and sends each order to the open store that has it and can deliver it first. Riders take up to
+ * 3 bags at once. But it plans each order on its own: no lent riders, no packing in step, no early no.
+ */
+function useFastestStore(world, side, order) {
+  let best = -1, bestAt = Infinity, stock = false;
+  world.data.stores.forEach((store, s) => {
+    if (world.closed[s] || distance(store, order) > E.maxStoreKm) return;
+    if (missingItem(side.stores[s], order) >= 0) { stock = true; return; }
+    const job = planStore(world, side, s, [...side.stores[s].queue, order.id]).find((j) => j.id === order.id);
+    const at = arrivalFrom(world, job, order, s);
+    if (at < bestAt) { best = s; bestAt = at; }
+  });
+  if (best < 0) return loseOrder(world, side, order, stock ? "stock" : "closed");
+  order.why = { nearestRule: false, store: best };
+  joinStore(side, order, best, side.stores[best].queue.length);
+}
+
 const byAge = (side) => (a, b) => side.orders[a].placedAt - side.orders[b].placedAt || a - b;
 
 /** Nearest rider: one order per rider, first come first served. */
@@ -530,22 +683,22 @@ function oldestBag(world, side, s) {
 }
 
 /** Simple batching: up to 3 bags in arrival order, waiting up to 3 minutes to fill the trip. */
-function oldestBags(world, side, s) {
+function oldestBags(world, side, s, waitMin = S.simpleBatchWaitMin) {
   const ready = side.stores[s].ready;
   const longestWait = world.now - Math.min(...ready.map((id) => side.orders[id].pickedAt));
-  if (ready.length < S.maxPerTrip && longestWait < S.simpleBatchWaitMin - 1e-9) return null;
+  if (ready.length < S.maxPerTrip && longestWait < waitMin - 1e-9) return null;
   const ids = ready.slice().sort(byAge(side)).slice(0, S.maxPerTrip);
   const start = world.data.stores[s];
-  const shortest = sequencesOf(ids).map((seq) => ({ seq, km: routeKm(side, start, seq) })).sort((a, b) => a.km - b.km)[0];
+  const shortest = sequencesOf(ids).map((seq) => ({ seq, km: routeKm(world, side, start, seq) })).sort((a, b) => a.km - b.km)[0];
   return { ids: shortest.seq, why: { rule: "simple" } };
 }
 
 const SEQUENCES = { 1: [[0]], 2: [[0, 1], [1, 0]], 3: [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] };
 const sequencesOf = (ids) => SEQUENCES[ids.length].map((seq) => seq.map((i) => ids[i]));
 
-function routeKm(side, start, ids) {
+function routeKm(world, side, start, ids) {
   let km = 0, here = start;
-  for (const id of ids) { km += distance(here, side.orders[id]); here = side.orders[id]; }
+  for (const id of ids) { km += travelKm(world, here, side.orders[id]); here = side.orders[id]; }
   return km;
 }
 
@@ -608,33 +761,33 @@ function riderFreeTimes(world, side, s) {
 
 function minutesUntilBack(world, side, rider, s) {
   if (rider.status === "idle") return 0;
-  let min = 0, here = rider;
+  let min = 0, here = null;     // null: still on the way, so only the rest of this ride counts
   if (rider.status === "handover") {
     min += Math.max(0, rider.until - world.now);
     here = side.orders[rider.stops[0]];
   }
   const ahead = rider.status === "handover" ? rider.stops.slice(1) : rider.stops;
   for (const id of ahead) {
-    min += rideMin(world, distance(here, side.orders[id])) + S.handoverMin;
+    min += rideMin(world, here ? travelKm(world, here, side.orders[id]) : kmLeft(rider)) + S.handoverMin;
     here = side.orders[id];
   }
-  return min + rideMin(world, distance(here, world.data.stores[s]));
+  return min + rideMin(world, here ? travelKm(world, here, world.data.stores[s]) : kmLeft(rider));
 }
 
 /** When this rider reaches each door on the trip, and then a store. The same sum as above, stop by stop. */
 export function arrivalTimes(world, side, rider) {
   const stops = [];
-  let at = world.now, here = rider;
+  let at = world.now, here = null;
   rider.stops.forEach((id, i) => {
     const door = side.orders[id];
     if (i === 0 && rider.status === "handover") at -= S.handoverMin - Math.max(0, rider.until - world.now);
-    else at += rideMin(world, distance(here, door));
+    else at += rideMin(world, here ? travelKm(world, here, door) : kmLeft(rider));
     stops.push({ order: id, x: door.x, y: door.y, at });
     at += S.handoverMin;
     here = door;
   });
   const store = world.data.stores[rider.base];
-  return { stops, store: rider.base, backAt: at + rideMin(world, distance(here, store)) };
+  return { stops, store: rider.base, backAt: at + rideMin(world, here ? travelKm(world, here, store) : kmLeft(rider)) };
 }
 
 /**
@@ -674,7 +827,7 @@ function planStore(world, side, s, queue, extraRider = null, expectedOrders = 0)
   return jobs;
 }
 
-const directMin = (world, order, s) => rideMin(world, distance(world.data.stores[s], order));
+const directMin = (world, order, s) => rideMin(world, travelKm(world, world.data.stores[s], order));
 
 /** Sharing a trip means some customers wait while another door is served. Allow for half of it. */
 function arrivalFrom(world, job, order, s) {
@@ -712,7 +865,7 @@ function placeInQueue(world, side, s, order) {
 }
 
 function turnAway(world, side, order, options, best) {
-  order.why = { options, chosen: null, factor: "turnedAway", best: best.eta, bestStore: best.store };
+  order.why = { at: world.now, options, chosen: null, factor: "turnedAway", best: best.eta, bestStore: best.store };
   if (world.now - side.turnedAwayLogged > 3) {
     side.turnedAwayLogged = world.now;
     addLog(world, side, "away", `Turning orders away near ${storeName(world, order.zone)}: the best estimate is ${Math.round(best.eta)} minutes`, order.zone);
@@ -720,28 +873,40 @@ function turnAway(world, side, order, options, best) {
   loseOrder(world, side, order, "turnedAway");
 }
 
+/** Estimates are made before the next customers order. In a surge that makes them too hopeful for orders that are late anyway. */
+const estimatePad = (side, eta) => (surgeOn(side) && eta > S.targetMin - E.targetBufferMin ? E.surgePadMin : 0);
+
+/** What a store looked like when an order was placed. Kept so the page can explain the choice; no decision reads it. */
+const storeFacts = (side, s, order) => ({
+  surge: side.alarms[s] !== null, waiting: waitingAt(side, s), free: idleRidersAt(side, s).length, riders: ridersBasedAt(side, s),
+  stock: order.items.map(([product]) => side.stores[s].stock[product]),
+});
+
 function chooseStore(world, side, order) {
   const options = [];
   world.data.stores.forEach((store, s) => {
     const km = distance(store, order);
     if (km > E.maxStoreKm) return;
-    if (world.closed[s]) return options.push({ store: s, km, out: "closed" });
+    const facts = storeFacts(side, s, order);
+    if (world.closed[s]) return options.push({ store: s, km, out: "closed", ...facts });
     const missing = missingItem(side.stores[s], order);
-    if (missing >= 0) return options.push({ store: s, km, out: "stock", missing });
+    if (missing >= 0) return options.push({ store: s, km, out: "stock", missing, ...facts });
     const ride = directMin(world, order, s);
     const place = placeInQueue(world, side, s, order);
+    // From the moment the bag is packed until it is at the door.
+    const packedMin = Math.max(ride + S.handoverMin, place.arrives - place.readyAt);
     options.push({
-      store: s, km, out: ride + S.handoverMin > S.spoilMin[order.cold] ? "spoils" : null, position: place.position, eta: place.arrives - order.placedAt,
-      pickAt: place.readyAt - order.placedAt, riderWait: place.leaveAt - place.readyAt, ride,
+      store: s, km, out: packedMin > S.spoilMin[order.cold] ? "spoils" : null, position: place.position, eta: place.arrives - order.placedAt,
+      pickAt: place.readyAt - order.placedAt, riderWait: place.leaveAt - place.readyAt, ride, packedMin, ...facts,
     });
   });
   options.sort((a, b) => a.km - b.km);
   let usable = options.filter((o) => !o.out);
-  // If the ride is too long for ice cream from everywhere, the nearest store still does its best.
-  if (!usable.length) usable = options.filter((o) => o.out === "spoils").slice(0, 1);
+  // If ice cream cannot stay cold from anywhere, the store that is there first does its best.
+  if (!usable.length) usable = options.filter((o) => o.out === "spoils").sort((a, b) => a.eta - b.eta).slice(0, 1);
   if (!usable.length) {
     const reason = options.some((o) => o.out === "stock") ? "stock" : "closed";
-    order.why = { options, chosen: null, factor: reason };
+    order.why = { at: world.now, options, chosen: null, factor: reason };
     return loseOrder(world, side, order, reason);
   }
   const nearest = usable[0];
@@ -762,13 +927,14 @@ function chooseStore(world, side, order) {
     if (side.plan.promises && !order.accepted && best.eta > E.turnAwayMin) return turnAway(world, side, order, options, best);
     const cost = (o) => o.eta + E.lateRideWeight * o.ride + E.lateQueueWeight * (o.pickAt - world.data.stores[o.store].pickMin);
     const least = offered.filter((o) => o === best || !side.plan.promises || o.eta <= E.turnAwayMin).reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    for (const o of offered) o.harm = cost(o);           // for the explanation only
     if (least !== nearest) { chosen = least; factor = "leastHarm"; }
   }
 
   const onTime = canBeOnTime(chosen);
   order.due = onTime ? S.targetMin : Math.max(E.lateDueMin, chosen.eta + E.promisePadMin);
-  order.promise = side.plan.promises && !onTime ? Math.max(S.targetMin, Math.ceil(chosen.eta + E.promisePadMin)) : S.targetMin;
-  order.why = { options, chosen: chosen.store, nearest: options[0].store, factor };
+  order.promise = side.plan.promises && !onTime ? Math.max(S.targetMin, Math.ceil(chosen.eta + E.promisePadMin + estimatePad(side, chosen.eta))) : S.targetMin;
+  order.why = { at: world.now, options, chosen: chosen.store, nearest: options[0].store, factor };
   joinStore(side, order, chosen.store, chosen.position);
 }
 
@@ -813,7 +979,7 @@ function bestTrip(world, side, s) {
   const info = bags.map((bag, index) => {
     const order = side.orders[bag.id];
     const pickedAt = order.pickedAt ?? bag.readyAt;
-    const fromStore = rideMin(world, distance(start, order));
+    const fromStore = rideMin(world, travelKm(world, start, order));
     const alone = bag.readyAt + fromStore + S.handoverMin;
     return {
       ...bag, index, order, pickedAt, fromStore,
@@ -821,7 +987,7 @@ function bestTrip(world, side, s) {
       ifLater: worth(order, alone + nextRider, pickedAt),
     };
   });
-  const ride = info.map((a) => info.map((b) => rideMin(world, distance(a.order, b.order))));
+  const ride = info.map((a) => info.map((b) => rideMin(world, travelKm(world, a.order, b.order))));
   let best = null, tried = 0;
   const consider = (group) => {
     const leaveAt = Math.max(now, ...group.map((b) => b.readyAt));
@@ -889,7 +1055,7 @@ function tripArrivals(world, side, s, ids) {
   let t = world.now, here = world.data.stores[s];
   return ids.map((id) => {
     const order = side.orders[id];
-    t += rideMin(world, distance(here, order)) + S.handoverMin;
+    t += rideMin(world, travelKm(world, here, order)) + S.handoverMin;
     here = order;
     return t - order.placedAt;
   });
@@ -922,11 +1088,11 @@ function riderWorth(world, side, s, arriveAt) {
   return total(planStore(world, side, s, queue, arriveAt, extra)) - total(planStore(world, side, s, queue, null, extra));
 }
 
-/** Riders a store must keep: enough for its own expected orders, and never fewer than 2. */
+/** Riders a store must keep: enough for its own expected orders, and never fewer than keepAtDonor. */
 function ridersToKeep(world, side, s) {
   if (world.closed[s]) return side.stores[s].ready.length;
   const { samples } = world.data;
-  const meanKm = (samples[s].meanKm ??= samples[s].reduce((sum, [x, y]) => sum + distance({ x, y }, world.data.stores[s]), 0) / samples[s].length);
+  const meanKm = (samples[s].meanKm ??= samples[s].reduce((sum, [x, y]) => sum + travelKm(world, world.data.stores[s], { x, y }), 0) / samples[s].length);
   const tripMin = 2 * rideMin(world, meanKm) + S.handoverMin;
   const ordersPerMin = (normalPerHour(world, s) / 60) * (world.rain ? world.data.rainUplift : 1);
   return Math.max(E.keepAtDonor, Math.ceil(ordersPerMin * tripMin * E.donorCaution));
@@ -955,8 +1121,8 @@ function shareRiders(world, side) {
       world.data.stores.forEach((to, s) => {
         const km = distance(from, to);
         if (s === d || world.closed[s] || km > E.maxStoreKm) return;
-        const saved = riderWorth(world, side, s, world.now + rideMin(world, km));
-        if (saved >= E.worthMoving && (!best || saved > best.saved)) best = { d, s, saved, km, rider: idle[0], idle: idle.length };
+        const saved = riderWorth(world, side, s, world.now + rideMin(world, travelKm(world, from, to)));
+        if (saved >= E.worthMoving && (!best || saved > best.saved)) best = { d, s, saved, km: travelKm(world, from, to), rider: idle[0], idle: idle.length };
       });
     });
     if (!best) return;
@@ -992,7 +1158,7 @@ function chooseNextStore(world, side, rider) {
   data.stores.forEach((store, s) => {
     const km = distance(rider, store);
     if (world.closed[s] || (s !== rider.base && (km > E.maxStoreKm || !mayLeave))) return;
-    const ride = rideMin(world, km);
+    const ride = rideMin(world, travelKm(world, store, rider));
     const base = rider.base;
     rider.base = -1;                      // leave this rider out while we measure what they would add
     const saved = riderWorth(world, side, s, world.now + ride);
@@ -1055,7 +1221,7 @@ export function estimateArea(world, side, hex) {
   const options = world.storesNear[hex].filter((s) => s === side.areas[hex].store || distance(world.data.stores[s], place) <= E.maxStoreKm).map((s) => {
     if (world.closed[s]) return { store: s, out: "closed" };
     const queue = side.stores[s].queue;
-    if (mayInsert) return { store: s, out: null, eta: placeInQueue(world, side, s, order).arrives - world.now };
+    if (mayInsert) { const eta = placeInQueue(world, side, s, order).arrives - world.now; return { store: s, out: null, eta: eta + estimatePad(side, eta) }; }
     const job = planStore(world, side, s, [...queue, order.id]).find((j) => j.id === order.id);
     return { store: s, out: null, eta: arrivalFrom(world, job, order, s) - world.now };
   });
@@ -1140,9 +1306,9 @@ export function copyForPlan(world, planKey, seed) {
   return copy;
 }
 
-/** Scores orders that were still open when the copy was made, plus everything placed since. */
-export function scorePlan(copy, startedAt) {
+/** Scores orders that were still open when the copy was made, plus everything placed since, up to a last moment if one is given. */
+export function scorePlan(copy, startedAt, placedBefore = Infinity) {
   const side = copy.sides[0];
   const relevant = side.orders.filter((o) => o.endedAt === null || o.endedAt > startedAt);
-  return scoreSide(copy, { ...side, orders: relevant });
+  return scoreSide(copy, { ...side, orders: relevant }, { to: placedBefore });
 }

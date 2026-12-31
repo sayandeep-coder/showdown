@@ -11,8 +11,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "source"
 NAME = "Surge Dispatch"        # what the page calls the project. The sources write APP_NAME instead
 MODULES = {                   # each may use the ones before it. app.js comes last
-    "engine.js": "Engine", "city.js": "City", "art.js": "Art", "page.js": "Page", "evening.js": "Evening", "pictures.js": "Pictures",
-    "charts.js": "Charts", "live.js": "Live", "paper.js": "Paper", "dashboard.js": "Dashboard",
+    "engine.js": "Engine", "scenarios.js": "Scenarios", "explain.js": "Explain", "decisions.js": "Decisions", "whatif.js": "WhatIf", "csv.js": "Csv",
+    "city.js": "City", "art.js": "Art", "page.js": "Page", "evening.js": "Evening", "pictures.js": "Pictures", "charts.js": "Charts",
+    "desk.js": "Desk", "live.js": "Live", "paper.js": "Paper", "dashboard.js": "Dashboard",
 }
 EMBEDDED = {"WEB_DATA": "web_data.json", "MAP_DATA": "map_data.json", "BENCHMARK": "benchmark.json", "IDEAS": "ideas.json"}
 
@@ -24,13 +25,21 @@ def read(name):
 def wrap_module(file, name):
     """A module that Node can import becomes one object in the page, for example Engine."""
     code = use_modules(read(file))
-    names = re.findall(r"^export (?:const|function) ([\w$]+)", code, flags=re.M)
+    names = re.findall(r"^export (?:const|function\*?) ([\w$]+)", code, flags=re.M)
     code = re.sub(r"^export ", "", code, flags=re.M)
     return f"const {name} = (() => {{\n{code}\nreturn {{ {', '.join(names)} }};\n}})();"
 
 
+def exports_of(file):
+    return set(re.findall(r"^export (?:const|function\*?) ([\w$]+)", read(file), flags=re.M))
+
+
 def use_modules(code):
     """Where a file imports from ./engine.js, the page reads the same names from the object Engine."""
+    for names, file in re.findall(r'^import \{([^}]*)\} from "\./([\w.]+)";', code, flags=re.M):
+        missing = {n.strip() for n in names.split(",") if n.strip()} - exports_of(file)
+        if missing:
+            raise SystemExit(f"{file} does not export {', '.join(sorted(missing))}. Write one export for each name")
     for file, name in MODULES.items():
         code = re.sub(r'^import (\{[^}]*\}) from "\./' + re.escape(file) + '";', rf"const \1 = {name};", code, flags=re.M)
     if re.search(r"^import ", code, flags=re.M):

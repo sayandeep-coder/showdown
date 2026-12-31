@@ -13,7 +13,7 @@ const TITLES = { dashboard: "Dashboard, APP_NAME", live: "Live map, APP_NAME", h
 const showDashboard = startDashboard();
 
 function openPage() {
-  const wanted = location.hash.slice(1), page = wanted in TITLES ? wanted : "dashboard", first = !document.body.dataset.open;
+  const [wanted, situation] = location.hash.slice(1).split("/"), page = wanted in TITLES ? wanted : "dashboard", first = !document.body.dataset.open;      // for example #live/20x
   for (const section of document.querySelectorAll("[data-page]")) section.hidden = section.dataset.page !== page;
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === `#${page}`) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
@@ -22,7 +22,7 @@ function openPage() {
   document.body.dataset.open = page;
   hideTip();
   if (page === "dashboard") showDashboard();
-  showLive(page === "live");
+  showLive(page === "live", situation);
   scrollTo({ top: 0, behavior: "instant" });
   lookAtIdeas();
   if (!first) $("main").focus({ preventScroll: true });          // the keyboard goes on from the top of the new page
@@ -34,8 +34,8 @@ const usual = DATA.ideas.situations.find((s) => s.surge === 20 && !s.rain);
 /** The four ideas quote the benchmark evenings and the map. The page has no numbers of its own. */
 function fillIdeas() {
   const store = (name) => DATA.web.stores.find((s) => s.name === name);
-  const km = distance(store("Ghatkopar East"), store("Chembur")) * SETTINGS.roadFactor;
-  const values = { km, ride: (km / SETTINGS.riderKmh) * 60, nearOrders: usual.near, elsewhere: usual.elsewhere, moved: usual.moved, runs: DATA.benchmark.runs, turnAway: SETTINGS.engine.turnAwayMin };
+  const km = DATA.web.roads.km(store("Ghatkopar East"), store("Chembur"));
+  const values = { km, ride: (km / SETTINGS.riderKmh) * 60, nearOrders: usual.near, elsewhere: usual.elsewhere, moved: usual.moved, runs: DATA.benchmark.runs, turnAway: SETTINGS.engine.turnAwayMin, speed: SETTINGS.riderKmh, rainRide: (SETTINGS.rain.travelFactor - 1) * 100 };
   const exact = { spoiledBefore: usual.spoiled.group.toFixed(1), spoiledAfter: usual.spoiled.pack.toFixed(1) };
   for (const node of document.querySelectorAll("[data-value]")) setText(node, exact[node.dataset.value] ?? Math.round(values[node.dataset.value]));
 }

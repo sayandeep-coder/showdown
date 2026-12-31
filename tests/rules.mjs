@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { distance, rideMin, SETTINGS } from "../source/engine.js";
 import { data } from "./scenario.mjs";
 
-export const ALL = ["nearest", "simple", "engine"];
+export const ALL = ["nearest", "simple", "eta", "engine"];
 const OPEN_STATES = ["queued", "picking", "ready", "out"];
 export const near = (a, b, slack = 1e-6) => Math.abs(a - b) <= slack;
 

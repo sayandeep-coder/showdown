@@ -20,7 +20,7 @@ test("the ideas are measured on the benchmark evenings, and start and end at its
 });
 
 test("the evening on the page is one of them, and the closest to their average", () => {
-  const shown = Number(read("evening.js").match(/export const SEED = (\d+);/)[1]), [first] = benchmark.seeds;
+  const shown = Number(read("scenarios.js").match(/export const SEED = (\d+);/)[1]), [first] = benchmark.seeds;
   const away = Array.from({ length: benchmark.runs }, (_, i) => benchmark.scenarios.reduce((sum, { methods, onTimeByRun }) =>
     sum + ["nearest", "engine"].reduce((n, m) => n + (onTimeByRun[m][i] - methods[m].onTime.mean) ** 2, 0), 0));
   assert.equal(shown, first + away.indexOf(Math.min(...away)));

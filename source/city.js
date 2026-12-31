@@ -3,7 +3,7 @@
  *
  * All positions are kilometres east and north of the average store position, as in engine.js.
  *
- * The engine only knows how long a ride takes. This file finds the streets a bike would take, so the
+ * The engine measures every ride along these streets. This file finds the way a bike would take, so the
  * page can draw it on a road and not over the rooftops. It never changes a time or a decision.
  */
 
