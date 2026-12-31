@@ -5,14 +5,16 @@
  * The clock then runs on until every scored order has been delivered or lost, so nothing is left out.
  */
 import { readFileSync } from "node:fs";
-import { applyEvent, createWorld, scoreSide, stepWorld } from "../source/engine.js";
+import { applyEvent, buildRoads, createWorld, scoreSide, stepWorld } from "../source/engine.js";
 
-export const data = JSON.parse(readFileSync(new URL("../source/web_data.json", import.meta.url), "utf8"));
+const read = (file) => JSON.parse(readFileSync(new URL(`../source/${file}`, import.meta.url), "utf8"));
+export const data = read("web_data.json");
+data.roads = buildRoads(read("map_data.json"), data.stores);      // as on the page: every ride follows these streets
 export const CHEMBUR = data.stores.findIndex((s) => s.name === "Chembur");
 export const SCORED_MIN = 60;
 const SURGE_AT_TICK = 50;
 
-export function runScenario({ seed, surge = 20, rain = false, store = CHEMBUR, methods = ["nearest", "simple", "engine"], plan = "full", check = null }) {
+export function runScenario({ seed, surge = 20, rain = false, store = CHEMBUR, methods = ["nearest", "simple", "eta", "engine"], plan = "full", check = null }) {
   const world = createWorld(data, { seed, methods, plan });
   const stillOpen = () => world.sides.some((side) => side.open.some((id) => side.orders[id].placedAt < SCORED_MIN));
   const peak = world.sides.map(() => 0);      // most orders waiting in stores at one moment

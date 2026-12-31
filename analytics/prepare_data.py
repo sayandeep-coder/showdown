@@ -250,7 +250,7 @@ def main():
 
     products = d["products"]
     web = {
-        "about": "Built by analytics/prepare_data.py. Everything except store coordinates is simulated.",
+        "about": "Built by analytics/prepare_data.py. Orders, riders, stock and rain are simulated. The 8 store positions are representative.",
         "stores": store_facts(d, project),
         "products": [{"name": p.product_name, "cold": cold_chain(p)} for p in products.itertuples()],
         "hexagons": cells,

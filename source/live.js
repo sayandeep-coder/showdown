@@ -10,13 +10,15 @@
  *   6  the main loop
  */
 import {
-  applyEvent, arrivalTimes, clockText, countWaiting, createWorld, distance, estimateArea, middleOf, rideMin, scoreSide, SETTINGS,
-  stepWorld, surgeRunning, waitingAt,
+  applyEvent, arrivalTimes, clockText, countWaiting, distance, estimateArea, middleOf, rideMin, scoreSide, SETTINGS, stepWorld, surgeRunning,
+  waitingAt,
 } from "./engine.js";
 import { buildCity, buildHexagons, drawCity, findRoute, hexagonAt, landColour, placeOn } from "./city.js";
-import { SEED } from "./evening.js";
+import { createFeed, readFeed } from "./decisions.js";
+import { buildDesk, orderOnMap, refreshDesk, resetDesk } from "./desk.js";
 import { bikeSize, BOX_OFFSET, COLOUR, createSmear, createStamps, drawRain } from "./art.js";
 import { $, clamp, DATA, el, setText } from "./page.js";
+import { findScenario, playScript, SCENARIOS, scriptOf, startScenario } from "./scenarios.js";
 
 /** Moves a value towards its goal at the same pace on slow and fast screens. */
 const ease = (value, goal, perSecond, dt) => goal + (value - goal) * Math.exp(-perSecond * dt);
@@ -27,7 +29,9 @@ export const hexes = buildHexagons(data.hexagons);
 const stillness = matchMedia("(prefers-reduced-motion: reduce)");
 const FONT = (weight, size, stretch = "condensed") => `${weight} ${stretch} ${size}px "Anek Latin", sans-serif`;
 
-const OPENING_MIN = 12, SPEEDS = [1, 2, 4], NEARBY_KM = 4.6;
+const SPEEDS = [1, 2, 4], NEARBY_KM = 4.6;
+const ENOUGH = 20;                        // orders before a share says anything
+const CHEMBUR = data.stores.findIndex((s) => s.name === "Chembur");      // where the ready-made situations happen
 const LAST_MIN = SETTINGS.endClock - SETTINGS.startClock;
 const NEAREST = 0, OURS = 1;              // the two sides of every world: without and with APP_NAME
 
@@ -35,32 +39,62 @@ const NEAREST = 0, OURS = 1;              // the two sides of every world: witho
 
 const state = {
   world: null, playing: true, speed: 1, ahead: 0,     // ahead: part of the next step already shown, 0 to 1
-  store: data.stores.findIndex((s) => s.name === "Chembur"),
+  store: CHEMBUR,
+  scenario: findScenario("normal"), script: [], changed: false,       // changed: somebody pressed something since it started
+  feed: createFeed(),                                                 // what the engine decided, for the list beside the map
   ideas: { shift: true, borrow: true, group: true },
   view: "both", selection: null,                      // view: without, with or both
 };
 const evening = () => state.world;
 const isOver = () => evening().now >= LAST_MIN - 1e-6;
 const isStopped = () => !state.playing || isOver();
-/** How long ago the last surge began, in minutes. A press on "Stop the surge" does not change it. */
-const sinceSurge = () => evening().now - (evening().events.findLast((e) => e.type === "surge")?.tick ?? Infinity) * SETTINGS.stepMin;
+/** How long ago the last surge began, in minutes, or the evening if there was none. "Stop the surge" does not change it. */
+const sinceSurge = () => evening().now - (evening().events.findLast((e) => e.type === "surge")?.tick ?? 0) * SETTINGS.stepMin;
 const isBusy = () => surgeRunning(evening().surges[state.store], evening().now);
 const nameOf = (s) => data.stores[s].name;
 /** With all three on, the full engine decides. It also packs at the right time, and says no early. */
 const plan = () => ({ ...state.ideas, auto: Object.values(state.ideas).every(Boolean) });
 let looks = [];                           // what the eye has seen so far on each side: fading colours, bike positions
 
+/** The same situation always starts from the same moment with the same orders. */
 function startEvening() {
-  state.world = createWorld(data, { seed: SEED, methods: ["nearest", "engine"], plan: plan() });
+  state.feed = createFeed();
+  state.world = startScenario(data, { plan: plan(), seen: (world) => readFeed(state.feed, world, world.sides[OURS]) });
+  state.script = scriptOf(state.scenario, CHEMBUR);
+  state.store = CHEMBUR;
   state.ahead = 0;
   state.selection = null;
-  while (state.world.now < OPENING_MIN) stepWorld(state.world);      // open on a working evening, not on an empty one
+  state.changed = false;
   looks = state.world.sides.map(newLook);
   looks.forEach((look, i) => { countOrders(i); look.level.set(look.waiting); });
+  runScript();
+  resetDesk();
+}
+
+const takeNotes = () => readFeed(state.feed, evening(), evening().sides[OURS]);
+/** What the situation has planned for this moment, for example that a store closes. */
+function runScript() {
+  if (!playScript(evening(), state.script)) return;
+  takeNotes();
+  if (live) { moveCamera(wholeView()); refresh(); }
+}
+
+/** One of the buttons above the map: everything goes back to its normal setting, and the situation starts. */
+function startSituation(key) {
+  const found = findScenario(key);
+  if (!found) return;
+  state.scenario = found;
+  for (const idea of Object.keys(state.ideas)) state.ideas[idea] = true;
+  $("size").value = found.surge ?? 20;
+  state.playing = true;
+  startEvening();
+  lastNumbers = 0;
 }
 
 function change(event) {
   applyEvent(evening(), event);
+  state.changed = true;
+  takeNotes();
   refresh();
 }
 
@@ -69,6 +103,8 @@ function advance(seconds) {
   state.ahead += (seconds * state.speed) / SETTINGS.stepMin;
   for (let n = 0; state.ahead >= 1 && n < 8 && !isOver(); n++) {
     stepWorld(evening());
+    takeNotes();
+    runScript();
     state.ahead--;
     looks.forEach((_, i) => countOrders(i));
   }
@@ -276,6 +312,30 @@ function drawTether(pane, side) {
   const middle = middleOf(data.hexagons[pick.hex]), store = data.stores[side.areas[pick.hex].store];
   ctx.beginPath(); ctx.moveTo(...toScreen(pane, middle.x, middle.y)); ctx.lineTo(...toScreen(pane, store.x, store.y));
   for (const [width, colour] of [[6, COLOUR.tar], [3, COLOUR.white]]) { ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.stroke(); }
+}
+
+/** The order that the panel explains: its door, and the way to the store that got it. */
+function drawExplained(pane, side) {
+  const order = pane.side === OURS ? orderOnMap() : null;
+  if (!order) return;
+  const [x, y] = toScreen(pane, order.x, order.y), s = order.store ?? order.lastStore ?? order.why?.chosen ?? null;
+  if (s !== null) {
+    const way = findOrderRoute(order, s);
+    ctx.beginPath();
+    for (let i = 0; i < way.points.length; i += 2) ctx.lineTo(...toScreen(pane, way.points[i], way.points[i + 1]));
+    ctx.setLineDash([3, 7]); ctx.lineCap = "round";
+    for (const [width, colour] of [[7, COLOUR.tar], [3.5, COLOUR.white]]) { ctx.lineWidth = width; ctx.strokeStyle = colour; ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 9, y - 15); ctx.arc(x, y - 19, 10, Math.PI * 0.82, Math.PI * 2.18); ctx.closePath();
+  ctx.fillStyle = COLOUR.brake; ctx.fill(); ctx.strokeStyle = COLOUR.white; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y - 19, 3.6, 0, 7); ctx.fillStyle = COLOUR.white; ctx.fill();
+}
+let lastRoute = { key: "", route: null };
+function findOrderRoute(order, s) {
+  const key = `${order.x},${order.y},${s}`;
+  if (lastRoute.key !== key) lastRoute = { key, route: findRoute(city, data.stores[s].x, data.stores[s].y, order.x, order.y) };
+  return lastRoute.route;
 }
 
 // ------------------------------------------------ bikes
@@ -553,6 +613,7 @@ function draw(dt, seconds) {
     drawBikes(pane, side, look, spots, dt);
     drawStores(pane, side, spots, seconds);              // bikes ride in under the roof
     drawTripTimes(pane, side, spots, drawNames(pane, look, spots));
+    drawExplained(pane, side);
     ctx.restore();
   }
   if (split > 0.001) { ctx.fillStyle = COLOUR.tar; ctx.fillRect((screen.w / 2) * split - 2, 0, 4, screen.h); }
@@ -574,6 +635,7 @@ function whatHappens() {
   const queue = [waitingAt(today, busy), waitingAt(ours, busy)];
   if (!isBusy() && Math.max(...queue) < 12) return world.rain ? "Heavy rain. Rides take longer and some riders stop." : "A normal evening. Every store keeps up.";
   const start = isBusy() ? "" : "The surge is over. ";
+  if (world.closed[busy] && isBusy()) return `${name} is closed, and many people near it still order.`;
   if (state.view === "both") return isBusy() ? `Too many people order from ${name} at once.` : "The surge is over. The queue is not.";
   if (state.view === "without") {
     const idle = nearby().reduce((n, s) => n + today.riders.filter((r) => r.status === "idle" && r.at === s).length, 0);
@@ -603,7 +665,7 @@ function whyItHappens() {
     if (rider.trip) return whyThisTrip(side, rider);
   }
   const queue = Math.max(waitingAt(world.sides[NEAREST], busy), waitingAt(ours, busy));
-  if (world.closed[busy] && !world.closed.every(Boolean) && queue < 12) return `${name} is closed, so its orders go to the open stores nearby. That is why riders from other stores ride to customers near ${name}.`;
+  if (world.closed[busy] && !world.closed.every(Boolean) && queue < 12 && !(state.view === "both" && surge)) return `${name} is closed, so its orders go to the open stores nearby. That is why riders from other stores ride to customers near ${name}.`;
   if (!surge || (!isBusy() && queue < 12)) return state.view === "both" ? "Both maps show the same evening with the same orders. The number on a store is how many orders wait there. The small bikes below it are riders with nothing to do." : "The thick black borders show which streets each store delivers to. The number on a store is how many orders wait there. The small bikes below it are riders with nothing to do.";
   if (state.view === "without") return `Every order goes to its nearest store, even when that store is full. ${name} has ${data.stores[busy].pickers} people packing and ${data.stores[busy].riders.length} riders, so the queue gets longer. The other stores do not help.`;
 
@@ -615,6 +677,7 @@ function whyItHappens() {
     if (!state.ideas.shift && !state.ideas.borrow) return `Sharing orders and sharing riders are switched off, so ${name} works alone.`;
     return ours.alarms[busy] ? `APP_NAME has noticed that ${name} gets too many orders. It now looks for stores nearby that have time.` : `APP_NAME counts the orders of the last ${data.detector.windowMin} minutes at each store. It has not seen anything unusual yet.`;
   }
+  if (state.view === "both" && taken.length && world.closed[busy]) return `Left: every order goes to the nearest open store, so one store gets nearly all of them. Right: ${screen.narrow ? people(top.length, "store") : names(top)} shared ${people(taken.length, "order")}, and riders move to where the bags are.`;
   if (state.view === "both" && taken.length) {
     const more = helpers.length ? ` ${people(helpers.length, "rider")} also moved to the ${name} store to help.` : "";
     return `Left: ${name} works alone, so the queue gets long. Right: ${screen.narrow ? people(top.length, "store") + " nearby" : names(top)} took over ${people(taken.length, "order")}, so their riders go to customers near ${name}.${more}`;
@@ -642,23 +705,23 @@ function arrivesIn(side) {
 /** Customers give up after 30 minutes, so a longer wait has no exact number. */
 const minutes = (v) => (v === null ? "-" : v > SETTINGS.cancelMin ? `${SETTINGS.cancelMin}+` : `${Math.round(v)}`);
 
+/** Every way in which the engine can lose an order. */
+const LOST_WORDS = [["cancelled", "cancelled"], ["stock", "out of stock"], ["closed", "no open store"], ["turnedAway", "refused early"]];
 function showNumbers() {
   evening().sides.forEach((side, i) => {
     const score = scoreSide(evening(), side), column = i === OURS ? "ours" : "today";
     setText($(`${column}-waiting`), countWaiting(side));
     setText($(`${column}-arrives`), minutes(arrivesIn(side)));
-    // A late order only counts once it is 15 minutes old, so a score right after the start would look too good.
-    const early = !(sinceSurge() >= SETTINGS.targetMin);
-    setText($(`${column}-time`), early ? "Too\u00a0early to\u00a0say" : share(score.onTimeShare));
+    // Only orders that are at least 15 minutes old: by then each one is on time or not, so both sides are judged on the same orders.
+    const old = scoreSide(evening(), side, { to: evening().now - SETTINGS.targetMin }), early = !(sinceSurge() >= SETTINGS.targetMin) || old.placed < ENOUGH;
+    setText($(`${column}-time`), early ? "Too\u00a0early to\u00a0say" : share(old.onTime / old.placed));
     $(`${column}-time`).classList.toggle("early", early);
     setText($(`${column}-lost`), score.lostTotal);
     setText($(`${column}-idle`), score.idleRiders);
-    if (i === OURS) {
-      const refused = score.lost.turnedAway;
-      $("refused").hidden = !refused;
-      if (refused) setText($("refused"), `APP_NAME said no to ${people(refused, "order")} right away, because delivery would take more than ${SETTINGS.engine.turnAwayMin} minutes. Without it, people wait and give up after ${SETTINGS.cancelMin} minutes.`);
-    }
   });
+  const parts = evening().sides.map((side) => LOST_WORDS.flatMap(([key, words]) => { const n = scoreSide(evening(), side).lost[key]; return n ? [`${n} ${words}`] : []; }).join(", ") || "none");
+  $("lost-parts").hidden = parts.every((text) => text === "none");
+  setText($("lost-parts"), `Lost without: ${parts[NEAREST]}. Lost with: ${parts[OURS]}.${/refused/.test(parts[OURS]) ? ` Refused early means that the best estimate was over ${SETTINGS.engine.turnAwayMin} minutes.` : ""}`);
 }
 
 /** Brings every switch, number and word in line with the simulation. */
@@ -666,14 +729,14 @@ let lastNumbers = 0;
 function refresh() {
   const world = evening(), busy = isBusy(), name = nameOf(state.store);
   setText($("clock"), clockText(world.now));
-  for (const node of document.querySelectorAll(".wait-name")) setText(node, ` at ${name}`);
+  for (const node of document.querySelectorAll(".wait-name")) setText(node, world.closed[state.store] ? " in all stores" : ` at ${name}`);
+  for (const button of document.querySelectorAll("#situations button")) button.setAttribute("aria-pressed", !state.changed && button.dataset.key === state.scenario.key);
   setText($("near-name"), name);
   setText($("now"), whatHappens());
   setText($("why"), whyItHappens());
   setText($("surge"), busy ? "Stop the surge" : "Start the surge");
   $("surge").setAttribute("aria-pressed", busy);
   $("surge").disabled = isOver();
-  setText($("surge-text"), `Many people near ${name} order at once: ${$("size").value} times the normal number.`);
   setText($("size-text"), `${$("size").value} times`);
   setText($("closed-text"), `Close ${name}`);
   setText($("rain"), world.rain ? "Stop the rain" : "Heavy rain");
@@ -683,13 +746,13 @@ function refresh() {
   for (const idea of Object.keys(state.ideas)) $(idea).checked = state.ideas[idea];
   $("store").value = state.store;
   // The next thing to do is marked, until it is done.
-  $("do-surge").classList.toggle("next", !busy && world.surges.every((s) => !s));
   $("do-view").classList.toggle("next", state.view === "without" && busy && waitingAt(world.sides[NEAREST], state.store) > 25);
   $("do-compare").classList.toggle("next", state.view !== "without" && busy);
   $("play").classList.toggle("paused", !state.playing);
   $("play").disabled = isOver();
   $("play").setAttribute("aria-label", state.playing ? "Pause" : "Play");
   if (performance.now() - lastNumbers > 900) { lastNumbers = performance.now(); showNumbers(); }        // calm enough to read
+  refreshDesk();
   showPopup();
 }
 
@@ -719,7 +782,7 @@ const press = {
     setText($("speed"), `${state.speed}×`);
     $("speed").setAttribute("aria-label", `Speed: ${state.speed} minutes each second`);
   },
-  restart() { state.playing = true; startEvening(); lastNumbers = 0; moveCamera(wholeView()); refresh(); },
+  restart() { state.playing = true; startEvening(); lastNumbers = 0; moveCamera(wholeView()); refresh(); },      // the same situation from its start, with the switches as they are
 };
 const flip = {
   closed: (closed) => change({ type: "closed", store: state.store, closed }),
@@ -808,7 +871,7 @@ function placePopup() {
   const pane = panes().find((p) => p.side === pick.side);
   if (!pane) return;
   if (screen.narrow) {                    // a phone has no room beside the area, so the numbers sit at the bottom
-    box.style.transform = `translate(6px, ${screen.h - box.offsetHeight - 30}px)`;
+    box.style.transform = `translate(6px, ${screen.h - box.offsetHeight - 42}px)`;
     box.style.bottom = "auto";
     return;
   }
@@ -900,16 +963,19 @@ function frame(now) {
   if (!isStopped()) weatherClock += dt;
   draw(dt, weatherClock);
   const { sides } = evening();
-  setText($("wait-left"), waitingAt(sides[NEAREST], state.store));          // at the same moment as the numbers on the map
-  setText($("wait-main"), waitingAt(sides[state.view === "without" ? NEAREST : OURS], state.store));
+  const waiting = (side) => (evening().closed[state.store] ? countWaiting(side) : waitingAt(side, state.store));
+  setText($("wait-left"), waiting(sides[NEAREST]));          // at the same moment as the numbers on the map
+  setText($("wait-main"), waiting(sides[state.view === "without" ? NEAREST : OURS]));
   placePopup();
   if (now - lastRefresh > 200) { lastRefresh = now; refresh(); }
   requestAnimationFrame(frame);
 }
 
-/** Starts the map when its page opens, and stops it when the visitor goes to another page. */
-export function showLive(on) {
-  if (on === live) return;
+/** Starts the map when its page opens, and stops it when the visitor goes to another page. A key starts that situation. */
+export function showLive(on, key = null) {
+  const start = on && key && (key !== state.scenario.key || state.changed || !live);
+  if (start) startSituation(key);
+  if (on === live) { if (start) { moveCamera(wholeView()); refresh(); } return; }
   live = on;
   if (!on) return;
   if (!state.world) startEvening();
@@ -924,6 +990,23 @@ export function showLive(on) {
 }
 
 export function buildLive() {
+  let held = false;                       // the what-if stops the evening for a moment, and only then starts it again
+  buildDesk({
+    world: evening, ours: OURS, feed: () => state.feed, store: () => state.store, sharing: () => state.ideas.shift, fullEngine: () => plan().auto,
+    wait() { held = state.playing; state.playing = false; refresh(); },
+    goOn() { if (held && !state.playing) state.playing = true; held = false; refresh(); },
+  });
+  $("situations").append(...SCENARIOS.map(({ key, name, text }) => {
+    const button = el("button", { type: "button", textContent: name, title: text });
+    button.dataset.key = key;
+    button.addEventListener("click", () => {
+      startSituation(key);
+      moveCamera(wholeView());
+      refresh();
+      history.replaceState(null, "", `#live/${key}`);          // so a reload shows the same situation
+    });
+    return button;
+  }));
   data.stores.forEach((s, i) => $("store").append(el("option", { value: i, textContent: s.name })));
   $("store").addEventListener("change", (e) => { state.store = +e.target.value; moveCamera(wholeView()); refresh(); });
   $("size").addEventListener("input", refresh);

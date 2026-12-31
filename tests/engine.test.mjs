@@ -73,20 +73,21 @@ test("closing every store loses orders but breaks nothing", () => {
   for (const side of world.sides) assert.ok(scoreSide(world, side).lost.closed > 0);
 });
 
-test("our engine borrows riders only from stores that keep at least 2, and sends them home", () => {
+test("our engine borrows riders only from stores that keep enough, and sends them home", () => {
   let moves = 0;
-  const { world } = runScenario({ seed: 6, surge: 20, methods: ["engine"], check: (w) => {
-    const side = w.sides[0];
-    for (const rider of side.riders) {
-      if (rider.why?.type !== "borrowed" || rider.why.seen) continue;
-      rider.why.seen = true;
-      moves++;
-      assert.ok(rider.why.idle - 1 >= SETTINGS.engine.keepAtDonor, "a donor store was left with fewer than 2 idle riders");
-    }
-  } });
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const { world } = runScenario({ seed, surge: 20, methods: ["engine"], check: (w) => {
+      for (const rider of w.sides[0].riders) {
+        if (rider.why?.type !== "borrowed" || rider.why.seen) continue;
+        rider.why.seen = true;
+        moves++;
+        assert.ok(rider.why.idle - 1 >= SETTINGS.engine.keepAtDonor, "a donor store was left with too few idle riders");
+      }
+    } });
+    for (let i = 0; i < 600; i++) stepWorld(world);
+    assert.ok(world.sides[0].riders.every((r) => r.base === r.home), "riders must be home an hour after the surge");
+  }
   assert.ok(moves > 0, "expected some borrowed riders at 20x");
-  for (let i = 0; i < 600; i++) stepWorld(world);
-  assert.ok(world.sides[0].riders.every((r) => r.base === r.home), "riders must be home an hour after the surge");
 });
 
 test("turned-away orders were never accepted, and only the full plan turns orders away", () => {

@@ -31,26 +31,34 @@
       <canvas id="city" aria-hidden="true"></canvas>
       <div class="say" id="say">
         <p class="title">Everyone near Chembur orders at once.</p>
-        <p>Left, each store works alone. Right, the stores nearby help. Each floor of a tower is one waiting order.</p>
+        <p>One simulated evening. Left, each store works alone. Right, the stores nearby help. Each floor of a tower is one waiting order.</p>
         <a class="button dark" href="#live">See it live on the map</a>
       </div>
       <p class="count one"><b id="count-0">0</b><span>orders waiting<br>without<span class="long"> APP_NAME</span></span></p>
       <p class="count two"><b id="count-1">0</b><span>orders waiting<br>with<span class="long"> APP_NAME</span></span></p>
     </div>
   </section>
+  <section class="results" aria-label="Main results">
+    <div class="wide">
+      <p class="source"><b>Saved benchmark.</b> Averages of <span data-value="runs"></span> simulated evenings with 20 times the orders at one store. <span class="nowrap"><i class="without"></i>Without APP_NAME</span> <span class="nowrap"><i class="ours"></i>With APP_NAME</span></p>
+      <dl id="key-results"></dl>
+      <p class="proof" id="proof"></p>
+    </div>
+  </section>
   <div class="wide surge">
     <div class="heading">
-      <div><h1>Dashboard</h1><p class="under">Averages of <span data-value="runs"></span> simulated evenings with a surge at Chembur.</p></div>
+      <div><h1>Dashboard</h1><p class="under">Saved averages of <span data-value="runs"></span> simulated evenings with a surge at Chembur, not the evening on the live map. Differences are in percentage points, taken before rounding.</p></div>
       <div id="filters">
         <fieldset class="choice"><legend>Orders at the busy store</legend>
           <label><input type="radio" name="surge" value="15"><span>15 times</span></label>
           <label><input type="radio" name="surge" value="20" checked><span>20 times</span></label>
           <label><input type="radio" name="surge" value="25"><span>25 times</span></label>
         </fieldset>
-        <fieldset class="choice"><legend>Weather for the other cards</legend>
+        <fieldset class="choice"><legend>Weather</legend>
           <label><input type="radio" name="rain" value="false" checked><span>Dry</span></label>
           <label><input type="radio" name="rain" value="true"><span>Heavy rain</span></label>
         </fieldset>
+        <a class="button dark" id="play-it" href="#live/20x">Run it live</a>
       </div>
     </div>
     <div class="grid">
@@ -64,10 +72,27 @@
           <li><i class="rest"></i>Late or lost</li>
         </ul>
       </section>
-      <section class="versus" aria-label="More results">
-        <p class="when chosen-weather"></p>
-        <dl id="figures"></dl>
-        <p class="key"><span><i class="without"></i>Without APP_NAME</span><span><i class="ours"></i>With APP_NAME</span></p>
+      <figure class="runs"><figcaption><h2>More orders on time in <span id="runs-ahead"></span> of <span id="runs-all"></span> test runs</h2><p id="runs-note"></p></figcaption>
+        <div id="chart-runs"></div>
+        <p class="key"><span><i class="hex more"></i>More orders on time</span><span><i class="hex same"></i>The same</span><span><i class="hex fewer"></i>Fewer</span></p>
+      </figure>
+      <section class="full methods" aria-labelledby="methods-title">
+        <h2 id="methods-title">Four ways to run the stores</h2>
+        <p class="when"><span class="chosen-weather"></span>. All four get exactly the same orders.</p>
+        <div id="methods"></div>
+        <p class="weak" id="methods-note"></p>
+        <div class="trade">
+          <h3>On time, or not lost? The trade-off</h3>
+          <p id="trade-note"></p>
+          <table><thead><tr><td rowspan="2"></td><th scope="colgroup" colspan="2">On time in 15 minutes</th><th scope="colgroup" colspan="2">Lost orders</th></tr>
+            <tr><th scope="col">Earliest arrival</th><th scope="col">APP_NAME</th><th scope="col">Earliest arrival</th><th scope="col">APP_NAME</th></tr></thead><tbody id="trade-off"></tbody></table>
+        </div>
+        <dl class="rules">
+          <div><dt>Nearest rider</dt><dd>The nearest store, and the first free rider there. One order for each trip. This is what “without APP_NAME” means.</dd></div>
+          <div><dt>Simple grouping</dt><dd>The nearest store. Riders wait up to 3 minutes to take up to 3 orders together.</dd></div>
+          <div><dt>Earliest arrival</dt><dd>Each order goes to the store that can deliver it first. Riders take up to 3 waiting orders. It does not look at other customers.</dd></div>
+          <div><dt>APP_NAME</dt><dd>Shares orders and riders between stores, groups trips, and looks at all customers.</dd></div>
+        </dl>
       </section>
       <figure class="full"><figcaption><h2>Orders waiting, minute by minute</h2><p id="waiting-note"></p></figcaption><div id="chart-waiting"></div></figure>
       <figure class="ideas-added"><figcaption><h2>What each idea adds</h2><p id="ideas-note"></p></figcaption><div id="chart-ideas"></div></figure>
@@ -75,18 +100,51 @@
         <figure><figcaption><h2>Small and large surges</h2><p>Orders on time. The larger the surge, the harder it gets.</p></figcaption><div id="chart-sizes"></div></figure>
         <figure><figcaption><h2>Who gains and who loses</h2><p id="who-note"></p></figcaption><div id="chart-who"></div></figure>
       </div>
+      <figure class="lost"><figcaption><h2>Why orders are lost</h2><p id="lost-note"></p></figcaption><div id="chart-lost"></div>
+        <p class="key"><span><i class="cancelled"></i>Cancelled after 30 minutes</span><span><i class="stock"></i>Out of stock</span><span><i class="refused"></i>Refused early</span></p>
+      </figure>
+      <section class="costs" aria-labelledby="costs-title">
+        <h2 id="costs-title">What it costs</h2>
+        <dl id="costs"></dl>
+      </section>
     </div>
     <details class="table"><summary>All numbers as a table</summary>
-      <div class="scroll"><table><thead><tr><td></td><th scope="col">Without APP_NAME</th><th scope="col">Simple grouping</th><th scope="col">With APP_NAME</th></tr></thead><tbody id="all-numbers"></tbody></table></div>
-      <p class="small"><span class="chosen-weather"></span>. Without APP_NAME, each order goes to its nearest store and the first free rider there. Simple grouping waits up to 3 minutes to send several orders together.</p>
+      <div class="scroll"><table><thead><tr><td></td><th scope="col">Nearest rider</th><th scope="col">Simple grouping</th><th scope="col">Earliest arrival</th><th scope="col">APP_NAME</th></tr></thead><tbody id="all-numbers"></tbody></table></div>
+      <p class="small"><span class="chosen-weather"></span>. Averages of <span data-value="runs"></span> simulated evenings.</p>
     </details>
   </div>
 
+  <section class="behind" aria-labelledby="behind-title">
+    <div class="wide">
+      <h2 id="behind-title">What is behind these numbers</h2>
+      <dl class="facts">
+        <div><dt>synthetic orders</dt><dd data-fact="orders"></dd></div>
+        <div><dt>days</dt><dd data-fact="days"></dd></div>
+        <div><dt>stores</dt><dd data-fact="stores"></dd></div>
+        <div><dt>demand areas</dt><dd data-fact="areas"></dd></div>
+      </dl>
+      <div class="columns">
+        <div><h3>Simulated</h3><p>Demand, weather, stock and riders are all simulated. No real customer or company data is used. The 8 store positions are representative.</p></div>
+        <div><h3>Real</h3><p>The map is from OpenStreetMap. Every ride follows its streets, and distances are measured along them.</p></div>
+        <div><h3>Not built yet</h3><p>Live traffic, jams and one-way streets are not in the model. There is no link to real stores, rider apps or weather services. Rides have one average speed, <span data-value="speed"></span> km an hour, and take <span data-value="rainRide"></span>% longer in heavy rain.</p></div>
+      </div>
+      <div class="downloads">
+        <h3>Check the numbers yourself</h3>
+        <button id="csv-averages" class="button dark" type="button">Download averages (CSV)</button>
+        <button id="csv-runs" class="button light" type="button">Download all <span class="run-count"></span> test runs (CSV)</button>
+        <p class="small">These are the saved results of the benchmark that ran the same engine as the live map.</p>
+      </div>
+    </div>
+  </section>
 </div>
 
 <!-- ==================================================== live map -->
 <div data-page="live" class="live" hidden>
   <div class="map-side">
+    <div class="pick">
+      <h1>Pick an evening</h1>
+      <div id="situations" role="group" aria-label="Ready-made evenings. Each one starts again at 18:35."></div>
+    </div>
     <div class="tell">
       <p id="now"></p>
       <p id="why"></p>
@@ -101,7 +159,7 @@
         <button id="zoom-out" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M3 8h10"/></svg></button>
         <button id="fit" type="button" aria-label="Show all"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
       </div>
-      <p class="credit">© OpenStreetMap contributors</p>
+      <p class="credit"><span>Simulated orders, riders, stock and weather.</span> <span>Map © OpenStreetMap contributors</span></p>
       <div id="popup" role="dialog" aria-label="Details" hidden></div>
     </div>
     <div class="below-map">
@@ -120,52 +178,93 @@
     </div>
   </div>
 
-  <aside class="panel" aria-label="Controls">
-    <h1>Live map</h1>
-    <ol class="do">
-      <li id="do-surge" class="next">
-        <h2>Start a surge</h2>
-        <p id="surge-text">Chembur gets 20 times its normal orders.</p>
+  <aside class="panel" aria-label="Numbers and decisions">
+    <div class="tabs" role="tablist" aria-label="What the panel shows">
+      <button id="tab-numbers" type="button" role="tab" aria-controls="desk-numbers" aria-selected="true">Numbers</button>
+      <button id="tab-decisions" type="button" role="tab" aria-controls="desk-decisions" aria-selected="false" tabindex="-1">Decisions<b id="decision-count">0</b></button>
+      <button id="tab-why" type="button" role="tab" aria-controls="desk-why" aria-selected="false" tabindex="-1">Why</button>
+      <button id="tab-whatif" type="button" role="tab" aria-controls="desk-whatif" aria-selected="false" tabindex="-1">What if</button>
+    </div>
+
+    <div id="desk-numbers" class="desk" role="tabpanel" aria-labelledby="tab-numbers">
+      <ol class="do">
+        <li id="do-view">
+          <h2>With or without APP_NAME</h2>
+          <p>Without: each store works alone. With: the stores nearby help.</p>
+          <div class="choice" role="radiogroup" aria-label="What the map shows">
+            <label><input type="radio" name="view" value="without"><span>Without</span></label>
+            <label><input type="radio" name="view" value="with"><span>With</span></label>
+            <label><input type="radio" name="view" value="both" checked><span>Both</span></label>
+          </div>
+        </li>
+        <li id="do-compare">
+          <h2>Compare the numbers</h2>
+          <p><b>Live simulation</b> of one evening. The <a href="#dashboard">dashboard</a> has the saved averages of <span data-value="runs"></span> evenings.</p>
+          <table class="numbers">
+            <thead><tr><td></td><th scope="col">Without</th><th scope="col">With</th></tr></thead>
+            <tbody>
+              <tr class="arrives"><th scope="row">Order now, arrives in<small>estimate near <span id="near-name">Chembur</span></small></th><td><b id="today-arrives"></b><small>minutes</small></td><td><b id="ours-arrives"></b><small>minutes</small></td></tr>
+              <tr><th scope="row">Orders waiting<small>not yet with a rider</small></th><td id="today-waiting"></td><td id="ours-waiting"></td></tr>
+              <tr><th scope="row">On time<small>in 15 minutes. Newer<br>orders do not count yet</small></th><td id="today-time"></td><td id="ours-time"></td></tr>
+              <tr><th scope="row">Lost orders<small>cancelled, out of stock,<br>store closed or refused</small></th><td id="today-lost"></td><td id="ours-lost"></td></tr>
+              <tr><th scope="row">Free riders<small>nothing to do</small></th><td id="today-idle"></td><td id="ours-idle"></td></tr>
+            </tbody>
+          </table>
+          <p class="small" id="lost-parts" hidden></p>
+        </li>
+      </ol>
+      <details class="more" open>
+        <summary>More controls</summary>
         <div class="buttons">
           <button id="surge" class="button yellow" type="button">Start the surge</button>
           <button id="rain" class="button" type="button" aria-pressed="false">Heavy rain</button>
         </div>
-      </li>
-      <li id="do-view">
-        <h2>With or without APP_NAME</h2>
-        <p>Without: each store works alone. With: the stores nearby help.</p>
-        <div class="choice" role="radiogroup" aria-label="What the map shows">
-          <label><input type="radio" name="view" value="without"><span>Without</span></label>
-          <label><input type="radio" name="view" value="with"><span>With</span></label>
-          <label><input type="radio" name="view" value="both" checked><span>Both</span></label>
-        </div>
-      </li>
-      <li id="do-compare">
-        <h2>Compare the numbers</h2>
-        <table class="numbers">
-          <thead><tr><td></td><th scope="col">Without</th><th scope="col">With</th></tr></thead>
-          <tbody>
-            <tr class="arrives"><th scope="row">Order now, arrives in<small>estimate near <span id="near-name">Chembur</span></small></th><td><b id="today-arrives"></b><small>minutes</small></td><td><b id="ours-arrives"></b><small>minutes</small></td></tr>
-            <tr><th scope="row">Orders waiting<small>not yet with a rider</small></th><td id="today-waiting"></td><td id="ours-waiting"></td></tr>
-            <tr><th scope="row">On time<small>within 15 minutes</small></th><td id="today-time"></td><td id="ours-time"></td></tr>
-            <tr><th scope="row">Lost orders<small>given up or refused</small></th><td id="today-lost"></td><td id="ours-lost"></td></tr>
-            <tr><th scope="row">Free riders<small>nothing to do</small></th><td id="today-idle"></td><td id="ours-idle"></td></tr>
-          </tbody>
-        </table>
-        <p class="small" id="refused" hidden></p>
-      </li>
-    </ol>
-    <details class="more" open>
-      <summary>More controls</summary>
-      <label class="row"><span>Store</span><select id="store"></select></label>
-      <label class="row"><span>Surge size</span><input id="size" type="range" min="15" max="25" value="20"><output id="size-text">20 times</output></label>
-      <label class="switch"><input id="closed" type="checkbox"><i></i><span id="closed-text">Close Chembur</span></label>
-      <h3>Ideas APP_NAME may use</h3>
-      <label class="switch"><input id="shift" type="checkbox" checked><i></i><span>Share the orders</span></label>
-      <label class="switch"><input id="borrow" type="checkbox" checked><i></i><span>Share the riders</span></label>
-      <label class="switch"><input id="group" type="checkbox" checked><i></i><span>Group the orders</span></label>
-    </details>
-    <p class="small">Click a rider on the map to see the trip and the reason for it. Click a store or an area to see how long orders take. Scroll on the map to zoom.</p>
+        <label class="row"><span>Store</span><select id="store"></select></label>
+        <label class="row"><span>Surge size</span><input id="size" type="range" min="15" max="25" value="20"><output id="size-text">20 times</output></label>
+        <label class="switch"><input id="closed" type="checkbox"><i></i><span id="closed-text">Close Chembur</span></label>
+        <h3>Ideas APP_NAME may use</h3>
+        <label class="switch"><input id="shift" type="checkbox" checked><i></i><span>Share the orders</span></label>
+        <label class="switch"><input id="borrow" type="checkbox" checked><i></i><span>Share the riders</span></label>
+        <label class="switch"><input id="group" type="checkbox" checked><i></i><span>Group the orders</span></label>
+      </details>
+      <p class="small">Click a rider on the map to see the trip and the reason for it. Click a store or an area to see how long orders take. Scroll on the map to zoom.</p>
+    </div>
+
+    <div id="desk-decisions" class="desk" role="tabpanel" aria-labelledby="tab-decisions" hidden>
+      <h2>What APP_NAME decided</h2>
+      <div id="decision-kinds" role="radiogroup" aria-label="Which decisions"></div>
+      <p class="small" id="decision-note"></p>
+      <ol id="decision-list"></ol>
+      <p id="no-decisions" class="empty">Nothing of this kind yet.</p>
+    </div>
+
+    <div id="desk-why" class="desk" role="tabpanel" aria-labelledby="tab-why" hidden>
+      <div class="which">
+        <h2 id="why-title">Why this store?</h2>
+        <button id="why-back" type="button" aria-label="The order before"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M10 3L5 8l5 5"/></svg></button>
+        <button id="why-next" type="button" aria-label="The next order"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="stroke" d="M6 3l5 5-5 5"/></svg></button>
+        <button id="why-follow" type="button" aria-pressed="true">Newest</button>
+      </div>
+      <p id="why-none" class="empty">No order has been placed yet.</p>
+      <div id="why-body"></div>
+    </div>
+
+    <div id="desk-whatif" class="desk" role="tabpanel" aria-labelledby="tab-whatif" hidden>
+      <h2>What if the rules were different?</h2>
+      <p>This copies the evening at <b id="if-now"></b>. Each of four strategies is tried in <span id="if-futures"></span> possible futures over the next <span id="if-minutes"></span> minutes. The new orders are drawn at random, so this is an estimate and not a prediction. The evening on the map does not change.</p>
+      <fieldset>
+        <legend>And what happens next?</legend>
+        <label><input type="radio" name="if" value="none" checked><span>It goes on as now</span></label>
+        <label><input type="radio" name="if" value="rain"><span id="if-rain">Heavy rain starts</span></label>
+        <label><input type="radio" name="if" value="closed"><span id="if-closed">Chembur closes</span></label>
+      </fieldset>
+      <button id="if-run" class="button yellow" type="button">Compare 4 strategies</button>
+      <div id="if-result" aria-live="polite" hidden>
+        <h3 id="if-when"></h3>
+        <ul id="if-rows"></ul>
+        <p class="small" id="if-note"></p>
+      </div>
+    </div>
   </aside>
 </div>
 
@@ -194,7 +293,7 @@
         <div class="picture" id="picture-riders"></div>
         <h2>Share the riders</h2>
         <p>A packed bag is no use without a rider. So a rider with nothing to do in Ghatkopar goes to Chembur, picks up the waiting bags there and delivers them.</p>
-        <p class="example">It is a short ride: about <span data-value="km"></span> km, or <span data-value="ride"></span> minutes. On an average evening, <span data-value="moved"></span> riders moved to Chembur.</p>
+        <p class="example">The way is about <span data-value="km"></span> km by street, or <span data-value="ride"></span> minutes. On an average evening, <span data-value="moved"></span> riders moved to Chembur.</p>
       </li>
       <li data-idea="group">
         <div class="picture" id="picture-group"></div>
@@ -224,7 +323,7 @@
 <footer class="bottom">
   <div class="wide">
     <p><b>APP_NAME</b><br>A prototype for Showdownn 2.0, NIT Durgapur</p>
-    <p>Orders, riders, stock and rain are simulated. Store positions and the map are real.</p>
+    <p>Orders, riders, stock and rain are simulated. The 8 store positions are representative. The map and its streets are real, and every ride follows them.</p>
     <p>Map © OpenStreetMap contributors<br>Font: Anek Latin by Ek Type</p>
   </div>
 </footer>

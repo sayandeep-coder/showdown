@@ -5,8 +5,8 @@
  */
 import { applyEvent, clockText, countWaiting, createWorld, SETTINGS, stepWorld } from "./engine.js";
 import { DATA } from "./page.js";
+import { SEED } from "./scenarios.js";
 
-export const SEED = 1002;                          // the most typical of the 40 evenings: closest to their average
 export const MINUTES = 60;
 export const SURGE = { from: 5, to: 32 };          // in minutes from 18:30
 export const STEPS = Math.round(MINUTES / SETTINGS.stepMin);

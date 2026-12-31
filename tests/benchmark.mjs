@@ -10,7 +10,7 @@ import { createPool } from "./pool.mjs";
 import { CHEMBUR, data } from "./scenario.mjs";
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => 1001 + i);
-const METHODS = ["nearest", "simple", "engine"];
+const METHODS = ["nearest", "simple", "eta", "engine"], NEAREST = 0, ETA = 2, OURS = 3;
 const SCENARIOS = [15, 20, 25].flatMap((surge) => [false, true].map((rain) => ({ surge, rain })));
 
 const MEASURES = {
@@ -59,7 +59,8 @@ const output = {
       ...s, ordersPerRun: round(runs.reduce((n, r) => n + r.all[0].placed, 0) / runs.length, 0),
       methods: Object.fromEntries(METHODS.map((m, i) => [m, measureAll(runs, i)])),
       onTimeByRun: Object.fromEntries(METHODS.map((m, i) => [m, runs.map((r) => round(MEASURES.onTime(r, i), 1))])),
-      engineAhead: runs.filter((r) => MEASURES.onTime(r, 2) > MEASURES.onTime(r, 0)).length,
+      engineAhead: runs.filter((r) => MEASURES.onTime(r, OURS) > MEASURES.onTime(r, NEAREST)).length,
+      engineAheadOfEta: runs.filter((r) => MEASURES.onTime(r, OURS) > MEASURES.onTime(r, ETA)).length,
     };
   }),
   plans: Object.fromEntries(["batching", "borrow"].map((plan, p) => [plan, SCENARIOS.map((s, k) => measureAll(chunk(main.length, p * SCENARIOS.length + k), 0))])),
